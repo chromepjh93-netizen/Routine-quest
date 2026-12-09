@@ -1269,3 +1269,28 @@ input[type='color'] {
 }
 .sleep-setup .row { flex-wrap: wrap; }
 .sleep-setup .row .field { flex: 1 1 120px; }
+
+/* 입어보기 (구매 전 미리보기) */
+.try-modal h2 { font-size: 16px; }
+.try-targets, .try-others { justify-content: center; margin: 6px 0; }
+.try-compare {
+  display: grid;
+  grid-template-columns: 1fr auto 1fr;
+  align-items: center;
+  gap: 6px;
+  margin: 8px 0;
+}
+.try-compare figure { margin: 0; text-align: center; }
+.try-compare .illust-frame { margin-bottom: 4px; }
+.try-compare .illust-frame svg { width: 100%; height: auto; display: block; }
+.try-compare figcaption { font-size: 12px; display: flex; align-items: center; justify-content: center; gap: 4px; }
+.try-compare figcaption svg { width: 32px; height: 32px; }
+.try-compare .after .illust-frame { border-color: var(--gold, #e3b11f); }
+.try-arrow { font-size: 18px; }
+.reward.skin .small-btn { font-size: 11px; padding: 3px 6px; }
+.center { text-align: center; }
+
+/* 기상 시간 직접 입력 */
+.wake-time { display: flex; align-items: center; gap: 8px; font-weight: bold; margin: 8px 0 2px; }
+.wake-time input { font: inherit; padding: 4px 6px; }
+.chip.ontime { font-size: 11px; padding: 2px 6px; margin-left: 4px; }

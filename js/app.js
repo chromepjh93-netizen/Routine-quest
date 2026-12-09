@@ -207,6 +207,10 @@ function questRow(s, q, day) {
       const deadline = day.wakeAt + q.anchor.offsetMin * 60000;
       const ok = Date.now() <= deadline;
       hint = `<span class="hint ${ok ? 'ok' : 'late'}">⏰ ${G.fmtClock(deadline)}까지 ${ok ? '보너스 +20%' : '(지남)'}</span>`;
+      // 앱을 열기 전에 이미 마감이 지났다면, 시간 안에 했던 걸 그대로 기록할 수 있게
+      if (!ok && !done && day.checkinAt && deadline < day.checkinAt) {
+        hint += ` <button class="chip ontime" data-act="complete-ontime" data-id="${q.id}">✔ 시간 안에 했어요</button>`;
+      }
     } else hint = `<span class="hint">⏰ ${esc(q.anchor.label)} 보너스</span>`;
   }
   return `
@@ -221,6 +225,19 @@ function questRow(s, q, day) {
   </li>`;
 }
 
+const hhmm = (d) => `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
+
+// 'HH:MM'을 오늘(게임 날짜) 안의 시각으로 바꿈. 새벽 5시 전이면 다음 날 새벽으로 봄
+function timeInGameDay(v, key, dayStartHour) {
+  if (!/^\d{1,2}:\d{2}$/.test(v || '')) return null;
+  const [h, m] = v.split(':').map(Number);
+  let min = h * 60 + m;
+  if (h < dayStartHour) min += 1440;
+  const d = G.keyToDate(key);
+  d.setMinutes(min);
+  return d;
+}
+
 function today(s) {
   const key = todayKey();
   const day = s.days[key];
@@ -232,6 +249,10 @@ function today(s) {
     ? `<section class="panel wake">
         <h2>☀️ 좋은 아침!</h2>
         <p>오늘(${G.weekdayName(key)}) 기상 목표 <b>${G.fmtMin(t.wake)}</b>${t.wake !== t.finalWake ? ` <small>(최종 ${G.fmtMin(t.finalWake)})</small>` : ''}</p>
+        <label class="wake-time">⏰ 실제로 일어난 시간
+          <input type="time" id="wake-time" value="${hhmm(new Date())}" />
+        </label>
+        <p class="small muted">일어나자마자 앱을 못 열었다면 <b>실제로 일어난 시간</b>으로 바꿔주세요. 목표 보너스·수면 시간·"기상 후 ○시간 안" 미션이 이 시간 기준으로 계산돼요.</p>
         <p class="small">지금 컨디션은 어때요? 체크인하면 하루가 시작돼요.</p>
         <div class="moods">${MOODS.map((m) => `<button class="mood" data-act="wake" data-mood="${m.id}">${m.emoji}<small>${m.label}</small></button>`).join('')}</div>
         <p class="small muted">😩 최악을 고르면 <b>최소 모드</b>: 퀘스트 3개만 해도 연속 기록이 유지돼요.</p>
@@ -444,8 +465,9 @@ function shopSkins(s) {
           const has = owned.includes(k.id);
           const preview = spriteSvg({ kind: 'body', color: '#3aa67a', hair: '#4a3328', size: 56, equip: { [slot]: k.id } });
           return `<div class="reward skin ${has ? 'owned' : ''}">
-            ${preview}
+            <button class="sprite-btn" data-act="try-skin" data-id="${k.id}" aria-label="입어보기">${preview}</button>
             <div class="reward-title">${k.emoji} ${esc(k.name)}</div>
+            <button class="btn ghost small-btn" data-act="try-skin" data-id="${k.id}">👀 입어보기</button>
             ${
               has
                 ? '<span class="tag good">보유 중</span>'
@@ -457,7 +479,7 @@ function shopSkins(s) {
       return `<section class="panel"><h3>${info.emoji} ${info.label}</h3><div class="reward-grid three">${cards}</div></section>`;
     })
     .join('');
-  return `<section class="panel slim"><span class="gold">🪙 ${s.player.gold}</span> · 산 아이템은 <b>캐릭터 그림을 눌러</b> 입힐 수 있어요.</section>${groups}`;
+  return `<section class="panel slim"><span class="gold">🪙 ${s.player.gold}</span> · <b>👀 입어보기</b>로 내 캐릭터에 미리 입혀볼 수 있어요. 산 아이템은 캐릭터 그림을 눌러 입혀요.</section>${groups}`;
 }
 
 function shopRewards(s) {
@@ -787,6 +809,66 @@ function charDetail(s, id) {
   </div></div>`;
 }
 
+// ---------- 입어보기 (구매 전 미리보기) ----------
+
+function lookOf(s, id, equip) {
+  const isBody = id === 'body';
+  const t = findTarget(s, id);
+  const cls = isBody ? null : CLASSES[t.classId] || CLASSES.custom;
+  const base = {
+    kind: isBody ? 'body' : t.classId,
+    color: isBody ? '#3aa67a' : t.color || cls.color,
+    hair: isBody ? '#4a3328' : cls.hair,
+    stage: G.stageOf(t.level),
+    equip,
+  };
+  return {
+    illust: illustrationSvg({ ...base, world: s.world?.current, uid: `try-${id}-${Object.values(equip).join('-')}` }),
+    pixel: spriteSvg({ ...base, size: 64 }),
+  };
+}
+
+function tryOn(s, m) {
+  const k = skinById(m.skin);
+  if (!k) return '';
+  const targets = [{ id: 'body', label: `🧑 ${esc(s.player.name)}` }, ...s.characters.map((c) => ({ id: c.id, label: `${esc(c.emoji)} ${esc(c.name)}` }))];
+  const tid = findTarget(s, m.target) ? m.target : 'body';
+  const t = findTarget(s, tid);
+  const now = { ...(t.equip || {}) };
+  const after = { ...now, [k.slot]: k.id };
+  const a = lookOf(s, tid, now);
+  const b = lookOf(s, tid, after);
+  const has = (s.wardrobe || []).includes(k.id);
+  const wearing = now[k.slot] === k.id;
+  const canBuy = s.player.gold >= k.cost;
+  const others = SKINS.filter((x) => x.slot === k.slot);
+  return `<div class="modal-back" data-act="close-modal"><div class="modal char-modal try-modal" data-stop>
+    <h2>👀 입어보기 · ${k.emoji} ${esc(k.name)}</h2>
+    <div class="chips try-targets">${targets
+      .map((x) => `<button class="chip ${x.id === tid ? 'on' : ''}" data-act="try-target" data-id="${x.id}">${x.label}</button>`)
+      .join('')}</div>
+    <div class="try-compare">
+      <figure><div class="illust-frame">${a.illust}</div><figcaption>지금 ${a.pixel}</figcaption></figure>
+      <div class="try-arrow">➜</div>
+      <figure class="after"><div class="illust-frame">${b.illust}</div><figcaption>입으면 ${b.pixel}</figcaption></figure>
+    </div>
+    <div class="chips try-others">${others
+      .map((x) => `<button class="chip ${x.id === k.id ? 'on' : ''}" data-act="try-skin" data-id="${x.id}">${x.emoji} ${esc(x.name)}</button>`)
+      .join('')}</div>
+    <p class="small muted center">🪙 보유 ${s.player.gold}G · 이 아이템 ${k.cost}G</p>
+    <div class="row center">
+      <button class="btn" data-act="close-modal">닫기</button>
+      ${
+        has
+          ? wearing
+            ? '<span class="tag good">입는 중</span>'
+            : `<button class="btn primary" data-act="equip" data-target="${tid}" data-slot="${k.slot}" data-skin="${k.id}">입히기</button>`
+          : `<button class="btn ${canBuy ? 'primary' : ''}" data-act="buy-skin" data-id="${k.id}" data-wear="${tid}" ${canBuy ? '' : 'disabled'}>${canBuy ? `🪙 ${k.cost}G 사고 입히기` : `골드 부족 (${k.cost - s.player.gold}G 더 필요)`}</button>`
+      }
+    </div>
+  </div></div>`;
+}
+
 // ---------- 설정 ----------
 
 function toTime(min) {
@@ -870,6 +952,7 @@ function parseTime(v, isBed) {
 
 function modal(m) {
   if (m.type === 'char') return charDetail(store.get(), m.id);
+  if (m.type === 'try') return tryOn(store.get(), m);
   if (m.type === 'add-char') {
     return `<div class="modal-back" data-act="close-modal"><div class="modal" data-stop>
       <h2>새 캐릭터 영입</h2>
@@ -1065,16 +1148,27 @@ document.addEventListener('click', (e) => {
         t.equip = { ...(t.equip || {}), [el.dataset.slot]: el.dataset.skin || null };
       });
       break;
+    case 'try-skin':
+      ui.modal = { type: 'try', skin: id, target: ui.modal?.type === 'try' ? ui.modal.target : 'body' };
+      render();
+      break;
+    case 'try-target':
+      if (ui.modal?.type === 'try') ui.modal = { ...ui.modal, target: id };
+      render();
+      break;
     case 'buy-skin': {
       const k = skinById(id);
       if (!k || !confirm(`${k.emoji} ${k.name}을(를) ${k.cost}G에 살까요?`)) return;
+      const wear = el.dataset.wear;
       store.update((st) => {
         if (st.player.gold < k.cost || st.wardrobe.includes(k.id)) return;
         st.player.gold -= k.cost;
         st.wardrobe.push(k.id);
         st.log.unshift({ at: Date.now(), text: `${k.emoji} ${k.name} 스킨 구매 (-${k.cost}G)` });
+        const t = wear && findTarget(st, wear);
+        if (t) t.equip = { ...(t.equip || {}), [k.slot]: k.id };
       });
-      toast(`${k.emoji} ${k.name} 획득! 캐릭터 그림을 눌러 입혀보세요`, 'good');
+      toast(wear ? `${k.emoji} ${k.name} 구매하고 입혔어요!` : `${k.emoji} ${k.name} 획득! 캐릭터 그림을 눌러 입혀보세요`, 'good');
       break;
     }
     case 'go-shop-skins':
@@ -1196,8 +1290,13 @@ document.addEventListener('click', (e) => {
       break;
     case 'wake': {
       let res;
+      const input = document.getElementById('wake-time')?.value;
+      const at = input ? timeInGameDay(input, key, store.get().settings.dayStartHour) : now;
+      if (!at) return toast('일어난 시간을 확인해주세요', 'warn');
+      if (at.getTime() > now.getTime() + 60000) return toast('아직 오지 않은 시간이에요. 일어난 시간을 다시 확인해주세요', 'warn');
       store.update((st) => {
-        res = G.wakeUp(st, now, key, el.dataset.mood);
+        res = G.wakeUp(st, at, key, el.dataset.mood);
+        if (res) st.days[key].checkinAt = now.getTime(); // 실제로 앱을 연 시각 (늦게 열었는지 판단용)
       });
       if (res) {
         toast(`☀️ 기상 체크인! +${res.xp} XP${res.onTime ? ' (목표 시간 보너스!)' : ''}`, res.onTime ? 'good' : '');
@@ -1235,10 +1334,18 @@ document.addEventListener('click', (e) => {
       break;
     }
     case 'repeat':
+    case 'complete-ontime':
     case 'complete': {
       let res;
       store.update((st) => {
-        res = G.completeQuest(st, id, now, key, { repeat: act === 'repeat' });
+        let at = now;
+        if (act === 'complete-ontime') {
+          // 마감 1분 전에 한 것으로 기록 (일어난 시각보다 앞서지 않게)
+          const q = st.quests.find((x) => x.id === id);
+          const d = st.days[key];
+          if (q?.anchor && d?.wakeAt) at = new Date(Math.max(d.wakeAt, d.wakeAt + q.anchor.offsetMin * 60000 - 60000));
+        }
+        res = G.completeQuest(st, id, at, key, { repeat: act === 'repeat' });
       });
       if (res) {
         toast(`+${res.xp} XP · +${res.gold}G${res.onTime ? ' ⏰보너스' : ''}${res.mult < 1 ? ' (피로로 감소)' : ''}`, 'good');
