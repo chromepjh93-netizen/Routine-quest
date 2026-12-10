@@ -5,20 +5,20 @@ import * as G from './game.js';
 
 // 일, 월, 화, 수, 목, 금, 토
 export const DAILY_BOSSES = [
-  { name: '밤샘 올빼미', emoji: '🦉' },
-  { name: '늦잠 슬라임', emoji: '😴' },
-  { name: '스크롤 유령', emoji: '📱' },
-  { name: '야식 오크', emoji: '🍜' },
-  { name: '소파 골렘', emoji: '🛋️' },
-  { name: '딴짓 임프', emoji: '🎮' },
-  { name: '핑계 요정', emoji: '🌀' },
+  { id: 'owl', name: '밤샘 올빼미', emoji: '🦉' },
+  { id: 'slime', name: '늦잠 슬라임', emoji: '😴' },
+  { id: 'ghost', name: '스크롤 유령', emoji: '📱' },
+  { id: 'orc', name: '야식 오크', emoji: '🍜' },
+  { id: 'golem', name: '소파 골렘', emoji: '🛋️' },
+  { id: 'imp', name: '딴짓 임프', emoji: '🎮' },
+  { id: 'fairy', name: '핑계 요정', emoji: '🌀' },
 ];
 
 export const WEEKLY_BOSSES = [
-  { name: '미루기 드래곤', emoji: '🐉' },
-  { name: '마감 리치', emoji: '💀' },
-  { name: '번아웃 타이탄', emoji: '🌋' },
-  { name: '완벽주의 거미여왕', emoji: '🕸️' },
+  { id: 'dragon', name: '미루기 드래곤', emoji: '🐉' },
+  { id: 'lich', name: '마감 리치', emoji: '💀' },
+  { id: 'titan', name: '번아웃 타이탄', emoji: '🌋' },
+  { id: 'spider', name: '완벽주의 거미여왕', emoji: '🕸️' },
 ];
 
 export const HP_PER_MEMBER = { daily: 70, weekly: 420 };

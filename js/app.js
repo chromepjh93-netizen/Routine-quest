@@ -11,6 +11,7 @@ import { periodRange, aggregate, fmtDur } from './stats.js';
 import { WHEEL_PRESETS, wheelSvg, planSpin, openLuckyBox } from './minigames.js';
 import * as C from './crew.js';
 import * as B from './boss.js';
+import { monsterSvg } from './monsters.js';
 
 const root = document.getElementById('app');
 let view = 'today';
@@ -905,7 +906,7 @@ function bossPanel(s, c, key) {
       .map((x) => `<span class="chip tiny ${x.uid === c.me ? 'on' : ''}">${x.dmg === f.top ? '🏅' : ''}${esc(C.nameOf(x.uid))} ${x.dmg}</span>`)
       .join('');
     return `<div class="boss ${f.killed ? 'dead' : ''}">
-      <div class="boss-face">${f.boss.emoji}</div>
+      <div class="boss-face">${monsterSvg(f.boss.id, f.killed ? 'dead' : f.total * 2 >= f.hp ? 'hurt' : 'normal', 72)}</div>
       <div class="boss-main">
         <div><b>${title} · ${f.boss.name}</b> <span class="small muted">⏰ ${B.timeLeft(f.kind, f.period, hour)}</span></div>
         ${bar(Math.max(0, f.hp - f.total), f.hp, 'hp')}

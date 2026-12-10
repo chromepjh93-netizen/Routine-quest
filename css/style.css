@@ -1335,9 +1335,12 @@ input[type='color'] {
 
 /* 크루 보스 */
 .boss-panel { display: grid; gap: 12px; }
-.boss { display: grid; grid-template-columns: 56px 1fr; gap: 10px; align-items: start; }
-.boss-face { font-size: 40px; line-height: 56px; text-align: center; background: var(--bg); border: 2px solid var(--line); animation: boss-bob 2.4s ease-in-out infinite; }
-.boss.dead .boss-face { filter: grayscale(1); opacity: 0.55; animation: none; transform: rotate(90deg); }
+.boss { display: grid; grid-template-columns: 78px 1fr; gap: 10px; align-items: start; }
+.boss-face { line-height: 0; text-align: center; background: var(--bg); border: 2px solid var(--line); padding: 2px; }
+.boss-face .monster { animation: boss-bob 2.4s ease-in-out infinite; }
+.boss-face .monster.hurt { animation: boss-shake 1.6s ease-in-out infinite; }
+.boss.dead .boss-face .monster { filter: grayscale(0.85); opacity: 0.6; animation: none; transform: rotate(-12deg) translateY(6px); }
+@keyframes boss-shake { 0%, 70%, 100% { transform: none; } 75% { transform: translateX(-3px); } 85% { transform: translateX(3px); } }
 .boss-main { min-width: 0; display: grid; gap: 4px; }
 .bar.hp .bar-fill { background: linear-gradient(90deg, #d1524a, #ff7a5a); }
 .boss-hits { gap: 4px; }
