@@ -1,5 +1,5 @@
 // 오프라인에서도 열리도록 파일을 캐시 (네트워크 우선, 실패하면 캐시)
-const CACHE = 'routine-quest-v6';
+const CACHE = 'routine-quest-v7';
 const FILES = [
   './',
   './index.html',
@@ -15,6 +15,8 @@ const FILES = [
   './js/worlds.js',
   './js/stats.js',
   './js/minigames.js',
+  './js/crew.js',
+  './js/config.js',
   './icons/icon-192.png',
   './icons/icon-512.png',
   './icons/apple-touch-icon.png',
@@ -35,6 +37,10 @@ self.addEventListener('activate', (e) => {
 
 self.addEventListener('fetch', (e) => {
   if (e.request.method !== 'GET') return;
+  // 크루 서버(Supabase) 요청은 캐시하지 않고 그대로 보냄. 앱 파일과 글꼴·라이브러리(jsdelivr)만 캐시
+  const url = new URL(e.request.url);
+  if (url.origin !== self.location.origin && url.hostname !== 'cdn.jsdelivr.net') return;
+  if (url.pathname.includes('/api/')) return;
   e.respondWith(
     // no-cache: 매번 서버에 새 버전이 있는지 확인 (업데이트가 바로 반영되게)
     fetch(e.request, { cache: 'no-cache' })

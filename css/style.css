@@ -787,7 +787,7 @@ input[type='color'] {
   width: 100%;
   max-width: 520px;
   display: grid;
-  grid-template-columns: repeat(6, 1fr);
+  grid-template-columns: repeat(7, 1fr);
   background: var(--panel);
   border-top: 3px solid var(--line);
   padding-bottom: env(safe-area-inset-bottom);
@@ -1295,3 +1295,27 @@ input[type='color'] {
 .wake-time input { font: inherit; padding: 4px 6px; }
 .chip.ontime { font-size: 11px; padding: 2px 6px; margin-left: 4px; }
 .restore { margin-top: 12px; }
+
+/* 크루 (리더보드 · 선물) */
+.tab { position: relative; }
+.tab .badge {
+  position: absolute; top: 3px; right: 18%;
+  background: #e0484f; color: #fff; font-style: normal; font-size: 10px;
+  min-width: 16px; height: 16px; line-height: 16px; border-radius: 8px; padding: 0 3px;
+}
+.crew-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
+.crew-head h2 { margin: 0; }
+.crew-board { list-style: none; padding: 0; margin: 8px 0 0; }
+.crew-row {
+  display: grid; grid-template-columns: 28px 44px 1fr auto; align-items: center; gap: 6px;
+  padding: 8px 4px; border-bottom: 2px dashed var(--line);
+}
+.crew-row.me { background: var(--bg); }
+.crew-row .rank { text-align: center; font-weight: bold; }
+.crew-row .crew-av svg { width: 40px; height: 40px; display: block; }
+.crew-main .bar { margin-top: 4px; }
+.crew-main .streak { font-size: 12px; }
+.gift-btns { display: flex; flex-direction: column; gap: 2px; }
+.gift-btns .chip { padding: 2px 6px; font-size: 14px; }
+.inbox { border-color: #e3b11f; }
+.bar.done .bar-fill { background: #3aa67a; }

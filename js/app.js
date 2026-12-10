@@ -9,6 +9,7 @@ import { illustrationSvg } from './illust.js';
 import { WORLDS, worldById, sceneSvg, applyWorldTheme, newlyUnlocked } from './worlds.js';
 import { periodRange, aggregate, fmtDur } from './stats.js';
 import { WHEEL_PRESETS, wheelSvg, planSpin, openLuckyBox } from './minigames.js';
+import * as C from './crew.js';
 
 const root = document.getElementById('app');
 let view = 'today';
@@ -67,7 +68,7 @@ function render() {
   }
   applyWorldTheme(s.world?.current || 'village');
   checkWorldUnlock(s);
-  const views = { today, party, timer, shop, log: logView, adventure, settings };
+  const views = { today, party, timer, shop, log: logView, adventure, settings, crew: crewView };
   root.innerHTML = `
     ${header(s)}
     <main class="view">${storageBanner()}${(views[view] || today)(s)}</main>
@@ -132,10 +133,12 @@ function tabbar() {
     ['timer', '⏱️', '타이머'],
     ['log', '📊', '기록'],
     ['adventure', '🗺️', '모험'],
+    ['crew', '🏆', '크루'],
     ['shop', '🛒', '상점'],
   ];
+  const badge = (id) => (id === 'crew' && C.crew.inbox.length ? `<i class="badge">${C.crew.inbox.length}</i>` : '');
   return `<nav class="tabbar">${tabs
-    .map(([id, ic, label]) => `<button class="tab ${view === id ? 'on' : ''}" data-act="go" data-view="${id}"><span>${ic}</span>${label}</button>`)
+    .map(([id, ic, label]) => `<button class="tab ${view === id ? 'on' : ''}" data-act="go" data-view="${id}"><span>${ic}</span>${label}${badge(id)}</button>`)
     .join('')}</nav>`;
 }
 
@@ -814,6 +817,169 @@ function charDetail(s, id) {
   </div></div>`;
 }
 
+// ---------- 크루 (친구 리더보드 · 선물) ----------
+
+const GIFT_INFO = {
+  cheer: { emoji: '👏', name: '응원', effect: (n) => `경험치 +${n}` },
+  coin: { emoji: '🪙', name: '코인', effect: (n) => `골드 +${n}` },
+  potion: { emoji: '🧪', name: '회복약', effect: (n) => `피로도 -${n}` },
+};
+
+function avatarOf(m, size = 40) {
+  const av = m.avatar || {};
+  return spriteSvg({ kind: 'body', color: '#3aa67a', hair: '#4a3328', stage: G.stageOf(av.level || m.level || 1), size, equip: av.equip || {} });
+}
+
+const ago = (iso) => {
+  const min = Math.round((Date.now() - new Date(iso).getTime()) / 60000);
+  if (min < 1) return '방금';
+  if (min < 60) return `${min}분 전`;
+  if (min < 1440) return `${Math.round(min / 60)}시간 전`;
+  return `${Math.round(min / 1440)}일 전`;
+};
+
+function crewView(s) {
+  const c = C.crew;
+  if (!C.configured()) {
+    return `<section class="panel"><h2>🏆 크루</h2><p>친구들과 오늘 달성치를 보고 응원·선물을 주고받는 곳이에요.</p><p class="small muted">아직 서버가 연결되지 않았어요. (js/config.js)</p></section>`;
+  }
+  const err = c.status === 'error' ? `<section class="panel slim warn-banner small">⚠️ ${esc(c.error)} <button class="chip" data-act="crew-refresh">다시 시도</button></section>` : '';
+  if (!c.info) {
+    if (c.status === 'loading' || c.status === 'idle') return `${err}<section class="panel"><h2>🏆 크루</h2><p class="muted">불러오는 중…</p></section>`;
+    return `${err}
+    <section class="panel">
+      <h2>🏆 크루 만들기</h2>
+      <p class="small">친구들과 <b>오늘 달성치</b>를 함께 보고, 서로 👏응원 · 🪙코인 · 🧪회복약을 보낼 수 있어요.<br/>
+      <span class="muted">공유되는 건 닉네임·레벨·꾸민 모습·하루 요약(완료 수, 연속 일수)뿐이에요. 퀘스트 내용과 시간 기록은 올라가지 않아요.</span></p>
+    </section>
+    <section class="panel">
+      <h3>🔑 초대 코드로 들어가기</h3>
+      <form data-form="crew-join" class="row">
+        <input name="code" maxlength="6" placeholder="예: 3FA9C2" autocomplete="off" style="text-transform:uppercase;flex:1" required />
+        <button class="btn primary" type="submit">들어가기</button>
+      </form>
+    </section>
+    <section class="panel">
+      <h3>✨ 새 크루 만들기</h3>
+      <form data-form="crew-create" class="row">
+        <input name="name" maxlength="20" placeholder="예: 박사과정 생존단" autocomplete="off" style="flex:1" required />
+        <button class="btn" type="submit">만들기</button>
+      </form>
+      <p class="small muted">만들면 초대 코드가 생겨요. 친구에게 앱 링크와 코드를 보내주세요.</p>
+    </section>`;
+  }
+
+  const key = todayKey();
+  const statOf = (uid, day) => c.stats.find((x) => x.user_id === uid && x.day === day);
+  const week = [...Array(7)].map((_, i) => G.addDays(key, -i));
+  const rows = c.members.map((m) => {
+    const t = statOf(m.user_id, key);
+    const wk = week.map((d) => statOf(m.user_id, d)).filter(Boolean);
+    return {
+      m,
+      t,
+      pct: t ? Math.min(1, t.done / Math.max(1, t.goal)) : 0,
+      wkDone: wk.reduce((a, x) => a + x.done, 0),
+      wkAch: wk.filter((x) => x.achieved).length,
+      streak: t?.streak ?? statOf(m.user_id, G.addDays(key, -1))?.streak ?? 0,
+    };
+  });
+  const tab = ui.crewTab || 'today';
+  rows.sort((a, b) =>
+    tab === 'week' ? b.wkAch - a.wkAch || b.wkDone - a.wkDone : (b.t?.achieved ? 1 : 0) - (a.t?.achieved ? 1 : 0) || b.pct - a.pct || b.streak - a.streak
+  );
+  const medal = ['🥇', '🥈', '🥉'];
+  const board = rows
+    .map((r, i) => {
+      const isMe = r.m.user_id === c.me;
+      const main =
+        tab === 'week'
+          ? `<div class="small">7일 중 <b>${r.wkAch}일 달성</b> · 퀘스트 ${r.wkDone}개</div>${bar(r.wkAch, 7, 'xp')}`
+          : `<div class="small">${r.t ? `오늘 <b>${r.t.done}/${r.t.goal}</b>${r.t.achieved ? ' ✅ 달성!' : ''}${r.t.woke ? ' · ☀️기상' : ''}` : '<span class="muted">오늘 아직 기록 없음</span>'}</div>${bar(r.pct, 1, r.t?.achieved ? 'xp done' : 'xp')}`;
+      return `<li class="crew-row ${isMe ? 'me' : ''}">
+        <span class="rank">${medal[i] || i + 1}</span>
+        <span class="crew-av">${avatarOf(r.m)}</span>
+        <div class="crew-main">
+          <div><b>${esc(r.m.nickname)}</b>${isMe ? ' <span class="tag">나</span>' : ''} <span class="lv">Lv.${r.m.level}</span> <span class="streak">🔥${r.streak}</span></div>
+          ${main}
+        </div>
+        ${
+          isMe
+            ? ''
+            : `<div class="gift-btns">
+          <button class="chip" data-act="gift" data-kind="cheer" data-id="${r.m.user_id}" title="응원">👏</button>
+          <button class="chip" data-act="gift" data-kind="coin" data-id="${r.m.user_id}" title="코인 보내기">🪙</button>
+          <button class="chip" data-act="gift" data-kind="potion" data-id="${r.m.user_id}" title="회복약 보내기">🧪</button>
+        </div>`
+        }
+      </li>`;
+    })
+    .join('');
+
+  const inbox = c.inbox.length
+    ? `<section class="panel inbox">
+        <h3>🎁 받은 선물 ${c.inbox.length}개</h3>
+        <ul class="log">${c.inbox
+          .map((g) => `<li>${GIFT_INFO[g.kind].emoji} <b>${esc(C.nameOf(g.from_id))}</b>님의 ${GIFT_INFO[g.kind].name} (${GIFT_INFO[g.kind].effect(g.amount)})${g.message ? ` — “${esc(g.message)}”` : ''}</li>`)
+          .join('')}</ul>
+        <button class="btn primary" data-act="gift-claim">모두 받기</button>
+      </section>`
+    : '';
+
+  const feed = c.gifts
+    .slice(0, 12)
+    .map((g) => `<li>${GIFT_INFO[g.kind]?.emoji || '🎁'} ${esc(C.nameOf(g.from_id))} → ${esc(C.nameOf(g.to_id))}${g.kind === 'coin' ? ` ${g.amount}G` : ''}${g.message ? ` “${esc(g.message)}”` : ''} <span class="muted">${ago(g.created_at)}</span></li>`)
+    .join('');
+
+  return `${err}${inbox}
+  <section class="panel">
+    <div class="crew-head">
+      <h2>🏆 ${esc(c.info.name)}</h2>
+      <button class="chip" data-act="crew-share">초대 코드 <b>${esc(c.info.code)}</b> 📋</button>
+    </div>
+    ${subTabs('crew-tab', tab, [
+      ['today', '오늘'],
+      ['week', '이번 주'],
+    ])}
+    <ul class="crew-board">${board}</ul>
+    <p class="small muted center">${c.loadedAt ? `${ago(new Date(c.loadedAt).toISOString())} 업데이트` : ''} <button class="chip" data-act="crew-refresh">🔄 새로고침</button></p>
+  </section>
+  ${feed ? `<section class="panel"><h3>💌 최근 응원·선물</h3><ul class="log">${feed}</ul></section>` : ''}
+  <section class="panel slim small muted">👏 응원은 경험치 +5 · 🪙 코인은 내 골드에서 보내요 · 🧪 회복약(피로 -20)은 같은 친구에게 하루 1개
+    <button class="chip" data-act="crew-leave">크루 나가기</button></section>`;
+}
+
+// 받은 선물을 내 게임에 반영
+function applyGifts(list) {
+  if (!list.length) return;
+  let ups = 0;
+  store.update((st) => {
+    list.forEach((g) => {
+      const who = C.nameOf(g.from_id);
+      if (g.kind === 'coin') st.player.gold += g.amount;
+      else if (g.kind === 'potion') st.player.fatigue = Math.max(0, st.player.fatigue - g.amount);
+      else ups += G.addXp(st.player, g.amount);
+      st.log.unshift({ at: Date.now(), text: `${GIFT_INFO[g.kind].emoji} ${who}님의 ${GIFT_INFO[g.kind].name} 받음 (${GIFT_INFO[g.kind].effect(g.amount)})` });
+    });
+  });
+  toast(`🎁 선물 ${list.length}개를 받았어요!`, 'good');
+  if (ups) celebrate({ ups, level: store.get().player.level }, store.get().player.name, () => bodySprite(store.get().player, 96));
+}
+
+let crewRefreshing = false;
+function refreshCrew(force = false) {
+  if (!C.configured() || crewRefreshing) return;
+  if (!force && Date.now() - C.crew.loadedAt < 20000) return;
+  crewRefreshing = true;
+  const before = C.crew.inbox.length;
+  C.refresh().then(() => {
+    crewRefreshing = false;
+    if (C.crew.inbox.length > before) toast(`🎁 ${C.nameOf(C.crew.inbox[0].from_id)}님이 선물을 보냈어요! 크루 탭에서 받아보세요`, 'good');
+    // 크루 탭을 보고 있거나 선물 수가 바뀌었을 때만 다시 그림 (입력 중인 글이 지워지지 않게)
+    if (store.get().onboarded && (view === 'crew' || C.crew.inbox.length !== before)) render();
+  });
+}
+
 // ---------- 입어보기 (구매 전 미리보기) ----------
 
 function lookOf(s, id, equip) {
@@ -1287,6 +1453,67 @@ document.addEventListener('click', (e) => {
       ui.modal = null;
       render();
       window.scrollTo(0, 0);
+      if (view === 'crew') refreshCrew();
+      break;
+    case 'crew-tab':
+      ui.crewTab = el.dataset.tab;
+      render();
+      break;
+    case 'crew-refresh':
+      refreshCrew(true);
+      break;
+    case 'crew-share': {
+      const link = location.href.split('#')[0].split('?')[0];
+      const text = `루틴 퀘스트 크루 "${C.crew.info.name}"에 들어와! 앱: ${link} · 크루 탭에서 초대 코드 ${C.crew.info.code} 입력`;
+      if (navigator.share) navigator.share({ text }).catch(() => {});
+      else navigator.clipboard?.writeText(text).then(() => toast('초대 문구를 복사했어요', 'good'), () => toast(`초대 코드: ${C.crew.info.code}`));
+      break;
+    }
+    case 'crew-leave':
+      if (!confirm(`'${C.crew.info.name}' 크루에서 나갈까요? 내 게임 기록은 그대로 남아요.`)) return;
+      C.leaveCrew().then(render, (e) => toast(e.message, 'warn'));
+      break;
+    case 'gift': {
+      const kind = el.dataset.kind;
+      const to = C.nameOf(id);
+      let amount = 0;
+      let msg = '';
+      if (kind === 'coin') {
+        const v = prompt(`${to}님에게 보낼 코인 (보유 ${store.get().player.gold}G)`, '20');
+        if (v == null) return;
+        amount = Math.floor(Number(v));
+        if (!(amount >= 1)) return toast('1 이상의 숫자를 입력해주세요', 'warn');
+        if (amount > store.get().player.gold) return toast('골드가 부족해요', 'warn');
+      }
+      if (kind !== 'potion') {
+        const m = prompt(`${to}님에게 한마디 (안 써도 돼요)`, kind === 'cheer' ? '오늘도 화이팅!' : '');
+        if (m == null) return;
+        msg = m.slice(0, 60);
+      } else if (!confirm(`${to}님에게 🧪 회복약(피로 -20)을 보낼까요? 같은 친구에게 하루 1개만 보낼 수 있어요.`)) return;
+      el.disabled = true;
+      C.sendGift(id, kind, amount, msg).then(
+        () => {
+          if (kind === 'coin') {
+            store.update((st) => {
+              st.player.gold = Math.max(0, st.player.gold - amount);
+              st.log.unshift({ at: Date.now(), text: `🪙 ${to}님에게 코인 ${amount}G 보냄` });
+            });
+          } else render();
+          toast(`${GIFT_INFO[kind].emoji} ${to}님에게 ${GIFT_INFO[kind].name}을(를) 보냈어요!`, 'good');
+        },
+        (e) => {
+          el.disabled = false;
+          toast(e.message, 'warn');
+        }
+      );
+      break;
+    }
+    case 'gift-claim':
+      el.disabled = true;
+      C.claimAll().then(applyGifts, (e) => {
+        el.disabled = false;
+        toast(e.message, 'warn');
+      });
       break;
     case 'pick-class':
       // 다시 그리지 않고 버튼 모양만 바꿔서 입력한 이름이 지워지지 않게 함
@@ -1558,6 +1785,20 @@ document.addEventListener('submit', (e) => {
       celebrate({ ups: res.ups, level: store.get().player.level }, store.get().player.name, () => bodySprite(store.get().player, 96));
       render();
     }
+  } else if (kind === 'crew-create' || kind === 'crew-join') {
+    const btn = form.querySelector('button[type=submit]');
+    btn.disabled = true;
+    const job = kind === 'crew-create' ? C.createCrew(String(fd.get('name')).trim(), store.get()) : C.joinCrew(String(fd.get('code')).trim(), store.get());
+    job.then(
+      () => {
+        toast(kind === 'crew-create' ? `🏆 크루를 만들었어요! 초대 코드 ${C.crew.info.code}` : `🏆 '${C.crew.info.name}' 크루에 들어왔어요!`, 'good');
+        render();
+      },
+      (e) => {
+        btn.disabled = false;
+        toast(e.message, 'warn');
+      }
+    );
   } else if (kind === 'settings') {
     store.update((st) => {
       st.player.name = String(fd.get('name')).trim() || st.player.name;
@@ -1576,14 +1817,22 @@ document.addEventListener('submit', (e) => {
 
 // 다른 날로 넘어갔거나 앱을 다시 열었을 때 화면 갱신
 document.addEventListener('visibilitychange', () => {
-  if (document.visibilityState === 'visible') store.sync().then((r) => r || render());
+  if (document.visibilityState === 'visible') {
+    store.sync().then((r) => r || render());
+    refreshCrew();
+  }
 });
 // 창을 나란히 띄워두고 오갈 때도 최신 기록으로 맞춤 (다른 프로필·다른 브라우저는 폴더 파일로)
-window.addEventListener('focus', () => store.sync()); // 바뀐 게 있을 때만 다시 그림
+window.addEventListener('focus', () => {
+  store.sync(); // 바뀐 게 있을 때만 다시 그림
+  refreshCrew();
+});
 
 store.load();
 store.subscribe(render);
+store.subscribe((st) => C.queuePush(st)); // 크루에 오늘 요약 올리기
 render();
+refreshCrew(true);
 // 폴더 파일(data/save.json)에 더 최신 기록이 있으면 불러옴
 store.sync().then((restored) => {
   if (restored) toast('💾 폴더에 저장된 기록을 불러왔어요', 'good');
