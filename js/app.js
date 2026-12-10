@@ -190,6 +190,11 @@ function onboarding() {
       </div>
       <button class="btn primary big" type="submit">모험 시작!</button>
     </form>
+    <section class="panel slim center restore">
+      <p class="small">다른 기기에서 쓰던 기록이 있나요?</p>
+      <label class="btn">📂 기존 기록 불러오기<input type="file" accept="application/json,.json" data-act="import" hidden /></label>
+      <p class="small muted">이전 기기의 설정 → 데이터 → 백업 내보내기로 만든 파일을 골라주세요.</p>
+    </section>
   </div>`;
 }
 

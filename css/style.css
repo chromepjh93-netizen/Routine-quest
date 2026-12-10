@@ -1294,3 +1294,4 @@ input[type='color'] {
 .wake-time { display: flex; align-items: center; gap: 8px; font-weight: bold; margin: 8px 0 2px; }
 .wake-time input { font: inherit; padding: 4px 6px; }
 .chip.ontime { font-size: 11px; padding: 2px 6px; margin-left: 4px; }
+.restore { margin-top: 12px; }
