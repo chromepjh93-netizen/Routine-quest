@@ -7,10 +7,11 @@ import * as G from './game.js';
 import { withHair } from './skins.js';
 import { CLASSES } from './data.js';
 
-// 크루에 보여줄 대표 캐릭터: 파티에서 레벨이 가장 높은 캐릭터 (없으면 본체)
+// 크루에 보여줄 대표 캐릭터: 본체 + 파티 중 레벨이 가장 높은 캐릭터 (같으면 본체)
 export function repOf(s) {
   const top = [...(s.characters || [])].sort((a, b) => b.level - a.level || (b.xp || 0) - (a.xp || 0))[0];
-  if (!top) return { kind: 'body', equip: withHair(s.player.equip, s.player.gender), level: s.player.level };
+  const bodyWins = !top || s.player.level > top.level || (s.player.level === top.level && (s.player.xp || 0) >= (top.xp || 0));
+  if (bodyWins) return { kind: 'body', equip: withHair(s.player.equip, s.player.gender), level: s.player.level };
   const cls = CLASSES[top.classId] || CLASSES.custom;
   return {
     kind: top.classId,
