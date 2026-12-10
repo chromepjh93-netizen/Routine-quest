@@ -289,7 +289,8 @@ export function completeQuest(state, questId, now, key, extra = {}) {
   // 기록 화면에서 영역별 시간을 계산할 수 있도록 시간·종류도 같이 남김
   day.completed.push({ questId, at: now.getTime(), xp, gold, charId: q.charId, minutes: q.minutes || 0, type: q.type, title: q.title });
   logEvent(state, `${q.title} 완료 (+${xp} XP, +${gold}G)`);
-  return { xp, gold, mult, onTime, ups, bodyUps, who: ch ? ch.name : state.player.name, level: target.level };
+  const tickets = grantTickets(state, key, extra.timer ? `timer${now.getTime()}` : null);
+  return { xp, gold, mult, onTime, ups, bodyUps, tickets, who: ch ? ch.name : state.player.name, level: target.level };
 }
 
 export function undoQuest(state, questId, key) {
@@ -335,7 +336,8 @@ export function freeFocus(state, minutes, key) {
   day.focusMin += minutes;
   (day.free ||= []).push({ at: Date.now(), minutes });
   logEvent(state, `자유 집중 ${minutes}분 (+${xp} XP)`);
-  return { xp, ups };
+  const tickets = minutes >= 15 ? grantTickets(state, key, `timer${Date.now()}`) : 0;
+  return { xp, ups, tickets };
 }
 
 export function buyReward(state, rewardId, key) {
@@ -360,4 +362,43 @@ export function submitReview(state, key, review) {
 
 export function questsFor(state, charId) {
   return state.quests.filter((q) => q.active && q.charId === charId);
+}
+
+// ---------- 🎟️ 미니게임 플레이권 ----------
+// 퀘스트 3개마다 1장, 하루 목표 달성 1장, 집중 타이머 완료 1장 (하루 최대 5장, 최대 5장까지 보관)
+
+export const TICKET_MAX = 5;
+export const TICKET_DAILY = 5;
+
+export function ticketsOf(state) {
+  return state.tickets?.n || 0;
+}
+
+export function grantTickets(state, key, extraReason = null) {
+  const t = (state.tickets ||= { n: 0 });
+  if (t.day !== key) {
+    t.day = key;
+    t.got = [];
+  }
+  const day = state.days[key];
+  const reasons = [];
+  for (let k = 3; k <= (day?.completed.length || 0); k += 3) reasons.push(`q${k}`);
+  if (dayAchieved(day)) reasons.push('goal');
+  if (extraReason) reasons.push(extraReason);
+  let added = 0;
+  for (const r of reasons) {
+    if (t.got.includes(r) || t.got.length >= TICKET_DAILY) continue;
+    t.got.push(r); // 취소 후 다시 해도 같은 이유로는 한 번만
+    if (t.n < TICKET_MAX) {
+      t.n += 1;
+      added += 1;
+    }
+  }
+  return added;
+}
+
+export function useTicket(state) {
+  if (!ticketsOf(state)) return false;
+  state.tickets.n -= 1;
+  return true;
 }

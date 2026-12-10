@@ -12,6 +12,7 @@ import { WHEEL_PRESETS, wheelSvg, planSpin, openLuckyBox } from './minigames.js'
 import * as C from './crew.js';
 import * as B from './boss.js';
 import { monsterSvg } from './monsters.js';
+import { playWhack, playBreath, WHACK_SECONDS } from './arcade.js';
 
 const root = document.getElementById('app');
 let view = 'today';
@@ -451,6 +452,7 @@ function timer(s) {
         ${t.pausedLeft != null ? '<button class="btn primary" data-act="timer-resume">계속</button>' : '<button class="btn" data-act="timer-pause">일시정지</button>'}
         <button class="btn ghost danger" data-act="timer-cancel">그만두기</button>
       </div>
+      ${isBreak ? (t.breathed ? '<p class="small center good">🫧 호흡 게임 완료! 남은 시간 편히 쉬어요</p>' : '<button class="btn primary big breath-btn" data-act="breath-start">🫧 호흡 게임으로 쉬기 (1분)</button><p class="small muted center">박자를 잘 맞추면 피로도가 추가로 내려가요</p>') : ''}
       <p class="small muted center">앱을 닫아도 시간은 계속 흘러요. 다시 열면 이어서 보여줘요.</p>
     </section>`;
   }
@@ -785,7 +787,19 @@ function games(s) {
   const items = wheelItems(s);
   const luckyDone = s.lucky?.lastDay === key;
   const last = s.wheels?.last;
-  return `<section class="panel">
+  const tk = G.ticketsOf(s);
+  const gotToday = s.tickets?.day === key ? s.tickets.got.length : 0;
+  return `<section class="panel center arcade-card">
+      <h2>👾 몬스터 두더지잡기</h2>
+      <div class="arcade-preview">${['slime', 'orc', 'imp', 'dragon'].map((id) => monsterSvg(id, 'normal', 52)).join('')}</div>
+      <p class="tickets">🎟️ 플레이권 <b>${tk}</b> / ${G.TICKET_MAX}</p>
+      <button class="btn primary big" data-act="whack-start" ${tk ? '' : 'disabled'}>${tk ? `🎟️ 1장 쓰고 시작 (${WHACK_SECONDS}초)` : '플레이권이 없어요'}</button>
+      <p class="small muted">최고 기록 ${s.games?.whackBest || 0}점 · 점수만큼 골드 (최대 25G), 15점↑ 경험치 보너스</p>
+      <details class="small"><summary>🎟️ 플레이권 얻는 법 (오늘 ${gotToday}/${G.TICKET_DAILY}장 받음)</summary>
+        <p class="muted">퀘스트 3개마다 1장 · 하루 목표 달성 1장 · 집중 타이머 끝내기 1장<br/>하루 최대 ${G.TICKET_DAILY}장, 최대 ${G.TICKET_MAX}장까지 모아둘 수 있어요.</p>
+      </details>
+    </section>
+    <section class="panel">
       <h2>🎡 돌림판</h2>
       <div class="chips">${Object.entries(WHEEL_PRESETS)
         .map(([id, p]) => `<button class="chip ${id === preset ? 'on' : ''}" data-act="wheel-preset" data-id="${id}">${p.emoji} ${p.name}</button>`)
@@ -1373,11 +1387,11 @@ function finishTimer() {
       if (r.ups) levelRes = { ups: r.ups, level: st.player.level, who: st.player.name, body: true };
     } else if (t.questId) {
       const r = G.completeQuest(st, t.questId, new Date(), key, { timer: true, repeat: true });
-      text = r ? `+${r.xp} XP, +${r.gold}G 획득! 잠깐 쉬어갈까요?` : '이미 완료된 퀘스트예요.';
+      text = r ? `+${r.xp} XP, +${r.gold}G 획득!${r.tickets ? ' 🎟️ 플레이권 +1!' : ''} 잠깐 쉬어갈까요?` : '이미 완료된 퀘스트예요.';
       if (r?.ups) levelRes = { ...r, who: r.who };
     } else {
       const r = G.freeFocus(st, t.minutes, key);
-      text = `자유 집중 ${t.minutes}분! +${r.xp} XP`;
+      text = `자유 집중 ${t.minutes}분! +${r.xp} XP${r.tickets ? ' · 🎟️ 플레이권 +1!' : ''}`;
       if (r.ups) levelRes = { ups: r.ups, level: st.player.level, who: st.player.name, body: true };
     }
   });
@@ -1615,6 +1629,41 @@ document.addEventListener('click', (e) => {
       })();
       break;
     }
+    case 'whack-start': {
+      let ok = false;
+      store.update((st) => {
+        ok = G.useTicket(st);
+      });
+      if (!ok) return toast('플레이권이 없어요. 퀘스트를 하면 모을 수 있어요', 'warn');
+      playWhack({
+        best: store.get().games?.whackBest || 0,
+        onEnd: (score, r) => {
+          let ups = 0;
+          store.update((st) => {
+            st.games ||= {};
+            st.games.whackBest = Math.max(st.games.whackBest || 0, score);
+            st.player.gold += r.gold;
+            if (r.xp) ups = G.addXp(st.player, r.xp);
+            st.log.unshift({ at: Date.now(), text: `👾 두더지잡기 ${score}점 (+${r.gold}G${r.xp ? `, 경험치 +${r.xp}` : ''})` });
+          });
+          if (ups) celebrate({ ups, level: store.get().player.level }, store.get().player.name, () => bodySprite(store.get().player, 96));
+        },
+      });
+      break;
+    }
+    case 'breath-start':
+      playBreath({
+        onEnd: (sync, fat) => {
+          if (sync == null) return;
+          store.update((st) => {
+            if (st.timer?.mode === 'break') st.timer.breathed = true;
+            st.player.fatigue = Math.max(0, st.player.fatigue - fat);
+            st.log.unshift({ at: Date.now(), text: `🫧 호흡 휴식 박자 ${Math.round(sync * 100)}%${fat ? ` (피로도 -${fat})` : ''}` });
+          });
+          if (fat) toast(`🫧 피로도 -${fat}`, 'good');
+        },
+      });
+      break;
     case 'crew-switch':
       ui.crewAdd = false;
       C.selectCrew(id);
@@ -1743,6 +1792,7 @@ document.addEventListener('click', (e) => {
       });
       if (res) {
         toast(`+${res.xp} XP · +${res.gold}G${res.onTime ? ' ⏰보너스' : ''}${res.mult < 1 ? ' (피로로 감소)' : ''}`, 'good');
+        if (res.tickets) setTimeout(() => toast(`🎟️ 미니게임 플레이권 +${res.tickets}!`, 'good'), 600);
         const fat = store.get().player.fatigue;
         if (fat >= 80) setTimeout(() => toast('😵 많이 지쳤어요. 휴식 퀘스트를 해볼까요?', 'warn'), 900);
         celebrate(res, res.who, levelSpriteFor(res));
