@@ -987,7 +987,7 @@ function crewView(s) {
     <p class="small muted center">${c.loadedAt ? `${ago(new Date(c.loadedAt).toISOString())} 업데이트` : ''} <button class="chip" data-act="crew-refresh">🔄 새로고침</button></p>
   </section>
   ${feed ? `<section class="panel"><h3>💌 최근 응원·선물</h3><ul class="log">${feed}</ul></section>` : ''}
-  <section class="panel slim small muted">👏 응원은 경험치 +5 · 🪙 코인은 내 골드에서 보내요 · 🧪 회복약(피로 -20)은 같은 친구에게 하루 1개
+  <section class="panel slim small muted">👏 응원은 경험치 +5 · 🪙 코인(20G)은 같은 친구에게 하루 1번 · 내 골드는 줄지 않아요 · 🧪 회복약(피로 -20)은 같은 친구에게 하루 1개
     <button class="chip" data-act="crew-leave">크루 나가기</button></section>`;
 }
 
@@ -1522,15 +1522,8 @@ document.addEventListener('click', (e) => {
     case 'gift': {
       const kind = el.dataset.kind;
       const to = C.nameOf(id);
-      let amount = 0;
+      const amount = 0;
       let msg = '';
-      if (kind === 'coin') {
-        const v = prompt(`${to}님에게 보낼 코인 (보유 ${store.get().player.gold}G)`, '20');
-        if (v == null) return;
-        amount = Math.floor(Number(v));
-        if (!(amount >= 1)) return toast('1 이상의 숫자를 입력해주세요', 'warn');
-        if (amount > store.get().player.gold) return toast('골드가 부족해요', 'warn');
-      }
       if (kind !== 'potion') {
         const m = prompt(`${to}님에게 한마디 (안 써도 돼요)`, kind === 'cheer' ? '오늘도 화이팅!' : '');
         if (m == null) return;
@@ -1539,12 +1532,7 @@ document.addEventListener('click', (e) => {
       el.disabled = true;
       C.sendGift(id, kind, amount, msg).then(
         () => {
-          if (kind === 'coin') {
-            store.update((st) => {
-              st.player.gold = Math.max(0, st.player.gold - amount);
-              st.log.unshift({ at: Date.now(), text: `🪙 ${to}님에게 코인 ${amount}G 보냄` });
-            });
-          } else render();
+          render();
           toast(`${GIFT_INFO[kind].emoji} ${to}님에게 ${GIFT_INFO[kind].name}을(를) 보냈어요!`, 'good');
         },
         (e) => {
