@@ -1,5 +1,5 @@
 // 오프라인에서도 열리도록 파일을 캐시 (네트워크 우선, 실패하면 캐시)
-const CACHE = 'routine-quest-v18';
+const CACHE = 'routine-quest-v19';
 const FILES = [
   './',
   './index.html',

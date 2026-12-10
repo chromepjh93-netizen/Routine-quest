@@ -1378,3 +1378,5 @@ body.arcade-open { overflow: hidden; }
 .breath-ball.off { box-shadow: 0 0 0 4px #ff7a5a, 0 0 30px rgba(255, 122, 90, 0.5); }
 .breath-text { font-size: 24px; }
 .breath-btn { margin: 8px auto 0; display: block; }
+.edit-list .row-btns { display: flex; gap: 4px; flex-shrink: 0; }
+.edit-list li.editing { display: block; }

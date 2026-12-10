@@ -350,40 +350,57 @@ function today(s) {
 
 // ---------- 파티 ----------
 
+const ANCHOR_LABELS = { 30: '기상 후 30분 안', 60: '기상 후 1시간 안', 120: '기상 후 2시간 안', 240: '기상 후 4시간 안', 480: '기상 후 8시간 안' };
+
+// 퀘스트 입력칸 (추가·수정 공통). q가 있으면 그 값으로 채움
+function questFields(s, q = null) {
+  const sel = (a, b) => (String(a) === String(b) ? 'selected' : '');
+  const type = q?.type || 'focus';
+  const offset = q?.anchor?.offsetMin || '';
+  const owners = [['', `🧑 ${esc(s.player.name)} (본체)`], ...s.characters.map((c) => [c.id, `${esc(c.emoji)} ${esc(c.name)}`])];
+  return `
+    <input name="title" required maxlength="40" placeholder="새 퀘스트 이름" autocomplete="off" value="${esc(q?.title || '')}" />
+    <div class="row">
+      <select name="type">
+        <option value="focus" ${sel(type, 'focus')}>🔥 집중</option>
+        <option value="routine" ${sel(type, 'routine')}>🌱 생활</option>
+        <option value="rest" ${sel(type, 'rest')}>💤 휴식</option>
+      </select>
+      <input name="minutes" type="number" min="0" max="240" value="${q ? q.minutes || 0 : 25}" aria-label="분" /><span class="muted">분</span>
+    </div>
+    <div class="row">
+      <select name="anchor">
+        <option value="">시간 보너스 없음</option>
+        ${Object.entries(ANCHOR_LABELS).map(([v, l]) => `<option value="${v}" ${sel(offset, v)}>${l}</option>`).join('')}
+      </select>
+    </div>
+    ${q ? `<label class="field small">담당 <select name="owner">${owners.map(([id, l]) => `<option value="${id}" ${sel(q.charId || '', id)}>${l}</option>`).join('')}</select></label>` : ''}`;
+}
+
 function questEditor(s, charId) {
   const qs = G.questsFor(s, charId);
   return `
   <ul class="edit-list">
     ${qs
-      .map(
-        (q) => `<li>
+      .map((q) =>
+        ui.editingQuest === q.id
+          ? `<li class="editing"><form class="add-quest" data-form="edit-quest" data-id="${q.id}">
+              ${questFields(s, q)}
+              <div class="row"><button class="btn primary" type="submit">저장</button><button class="btn ghost" type="button" data-act="edit-quest-cancel">취소</button></div>
+            </form></li>`
+          : `<li>
           <span>${TYPE_INFO[q.type].emoji} ${esc(q.title)} <small class="muted">${q.minutes ? `${q.minutes}분` : ''}${q.anchor ? ` · ${esc(q.anchor.label)}` : ''}</small></span>
-          <button class="icon-btn small" data-act="del-quest" data-id="${q.id}" aria-label="삭제">🗑</button>
+          <span class="row-btns">
+            <button class="icon-btn small" data-act="edit-quest" data-id="${q.id}" aria-label="수정">✏️</button>
+            <button class="icon-btn small" data-act="del-quest" data-id="${q.id}" aria-label="삭제">🗑</button>
+          </span>
         </li>`
       )
       .join('') || '<li class="muted">퀘스트가 없어요. 아래에서 추가하세요.</li>'}
   </ul>
   <form class="add-quest" data-form="add-quest" data-char="${charId ?? ''}">
-    <input name="title" required maxlength="40" placeholder="새 퀘스트 이름" autocomplete="off" />
-    <div class="row">
-      <select name="type">
-        <option value="focus">🔥 집중</option>
-        <option value="routine">🌱 생활</option>
-        <option value="rest">💤 휴식</option>
-      </select>
-      <input name="minutes" type="number" min="0" max="240" value="25" aria-label="분" /><span class="muted">분</span>
-    </div>
-    <div class="row">
-      <select name="anchor">
-        <option value="">시간 보너스 없음</option>
-        <option value="30">기상 후 30분 안</option>
-        <option value="60">기상 후 1시간 안</option>
-        <option value="120">기상 후 2시간 안</option>
-        <option value="240">기상 후 4시간 안</option>
-        <option value="480">기상 후 8시간 안</option>
-      </select>
-      <button class="btn primary" type="submit">추가</button>
-    </div>
+    ${questFields(s)}
+    <div class="row"><button class="btn primary" type="submit">추가</button></div>
   </form>`;
 }
 
@@ -1835,6 +1852,14 @@ document.addEventListener('click', (e) => {
       ui.editingChar = ui.editingChar === id ? null : id;
       render();
       break;
+    case 'edit-quest':
+      ui.editingQuest = id;
+      render();
+      break;
+    case 'edit-quest-cancel':
+      ui.editingQuest = null;
+      render();
+      break;
     case 'del-quest':
       if (!confirm('이 퀘스트를 삭제할까요?')) return;
       store.update((st) => {
@@ -1947,7 +1972,7 @@ document.addEventListener('submit', (e) => {
   } else if (kind === 'add-quest') {
     const charId = form.dataset.char || null;
     const offset = Number(fd.get('anchor'));
-    const labels = { 30: '기상 후 30분 안', 60: '기상 후 1시간 안', 120: '기상 후 2시간 안', 240: '기상 후 4시간 안', 480: '기상 후 8시간 안' };
+    const labels = ANCHOR_LABELS;
     store.update((st) => {
       st.quests.push(
         G.makeQuest({
@@ -1960,6 +1985,21 @@ document.addEventListener('submit', (e) => {
       );
     });
     toast('퀘스트 추가!', 'good');
+  } else if (kind === 'edit-quest') {
+    const offset = Number(fd.get('anchor'));
+    const owner = String(fd.get('owner') || '');
+    store.update((st) => {
+      const q = st.quests.find((x) => x.id === form.dataset.id);
+      if (!q) return;
+      q.title = String(fd.get('title')).trim() || q.title;
+      q.type = fd.get('type');
+      q.minutes = Number(fd.get('minutes')) || 0;
+      q.anchor = offset ? { offsetMin: offset, label: ANCHOR_LABELS[offset] } : null;
+      q.charId = owner && st.characters.some((c) => c.id === owner) ? owner : null;
+    });
+    ui.editingQuest = null;
+    render();
+    toast('퀘스트를 고쳤어요', 'good');
   } else if (kind === 'add-char') {
     const classId = fd.get('classId');
     const opts = {
