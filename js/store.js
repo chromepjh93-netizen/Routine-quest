@@ -210,13 +210,28 @@ export function reset() {
   listeners.forEach((l) => l(state));
 }
 
-export function exportJson() {
-  return JSON.stringify(state, null, 2);
+export function exportJson(compact = false) {
+  return compact ? JSON.stringify(state) : JSON.stringify(state, null, 2);
 }
 
 export function importJson(text) {
-  const parsed = JSON.parse(text);
-  if (!parsed || parsed.version !== 1) throw new Error('형식이 맞지 않아요');
+  // 앞뒤 공백·BOM, 메신저로 옮기며 붙은 군더더기를 걷어내고 { ... } 부분만 읽음
+  let s = String(text).replace(/^\uFEFF/, '').trim();
+  const a = s.indexOf('{');
+  const b = s.lastIndexOf('}');
+  if (a < 0 || b < a) throw new Error('백업 내용이 아니에요');
+  s = s.slice(a, b + 1);
+  let parsed;
+  try {
+    parsed = JSON.parse(s);
+  } catch {
+    try {
+      parsed = JSON.parse(s.replace(/[\u201C\u201D]/g, '"')); // 둥근 따옴표로 바뀐 경우
+    } catch {
+      throw new Error('백업 내용이 잘렸거나 바뀌었어요');
+    }
+  }
+  if (!parsed || parsed.version !== 1 || !parsed.player) throw new Error('루틴 퀘스트 백업이 아니에요');
   state = { ...freshState(), ...parsed };
   save();
   queueFileSave(true);

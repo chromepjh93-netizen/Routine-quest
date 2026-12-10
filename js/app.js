@@ -197,8 +197,12 @@ function onboarding() {
     </form>
     <section class="panel slim center restore">
       <p class="small">다른 기기에서 쓰던 기록이 있나요?</p>
-      <label class="btn">📂 기존 기록 불러오기<input type="file" accept="application/json,.json" data-act="import" hidden /></label>
-      <p class="small muted">이전 기기의 설정 → 데이터 → 백업 내보내기로 만든 파일을 골라주세요.</p>
+      <label class="btn">📂 기존 기록 불러오기<input type="file" data-act="import" hidden /></label>
+      <p class="small muted">이전 브라우저의 설정 → 데이터 → 백업 내보내기로 만든 파일을 골라주세요.</p>
+      <details class="paste-backup"><summary>📋 백업 코드 붙여넣기 (파일이 안 될 때)</summary>
+        <form data-form="import-text"><textarea name="code" rows="4" placeholder="이전 브라우저에서 '백업 코드 복사'로 복사한 내용을 길게 눌러 붙여넣기"></textarea>
+        <button class="btn primary" type="submit">불러오기</button></form>
+      </details>
     </section>
   </div>`;
 }
@@ -1244,9 +1248,15 @@ function settings(s) {
     <h3>데이터</h3>
     <p class="small muted">기록은 이 기기 안에만 저장돼요. 기기를 바꿀 땐 백업 파일을 옮기세요.</p>
     <div class="row">
-      <button class="btn" data-act="export">백업 내보내기</button>
-      <label class="btn">백업 불러오기<input type="file" accept="application/json" data-act="import" hidden /></label>
+      <button class="btn" data-act="export">💾 백업 내보내기</button>
+      <label class="btn">📂 백업 불러오기<input type="file" data-act="import" hidden /></label>
     </div>
+    <div class="row"><button class="btn" data-act="copy-backup">📋 백업 코드 복사</button></div>
+    <p class="small muted">같은 폰에서 브라우저만 바꿀 땐 <b>백업 코드 복사 → 새 브라우저에서 붙여넣기</b>가 제일 쉬워요.</p>
+    <details class="paste-backup"><summary>📋 백업 코드 붙여넣기 (파일이 안 될 때)</summary>
+        <form data-form="import-text"><textarea name="code" rows="4" placeholder="이전 브라우저에서 '백업 코드 복사'로 복사한 내용을 길게 눌러 붙여넣기"></textarea>
+        <button class="btn primary" type="submit">불러오기</button></form>
+      </details>
     <button class="btn ghost danger" data-act="reset">모든 기록 초기화</button>
   </section>
   <section class="panel">
@@ -1905,12 +1915,38 @@ document.addEventListener('click', (e) => {
       });
       break;
     case 'export': {
-      const blob = new Blob([store.exportJson()], { type: 'application/json' });
-      const a = document.createElement('a');
-      a.href = URL.createObjectURL(blob);
-      a.download = `routine-quest-backup-${key}.json`;
-      a.click();
-      URL.revokeObjectURL(a.href);
+      const name = `routine-quest-backup-${key}.json`;
+      const json = store.exportJson();
+      // 폰에서는 공유 창(파일에 저장, 카톡 보내기 등)이 다운로드보다 잘 됨
+      try {
+        const file = new File([json], name, { type: 'application/json' });
+        if (navigator.canShare?.({ files: [file] }) && /iPhone|iPad|Android/i.test(navigator.userAgent)) {
+          navigator.share({ files: [file], title: '루틴 퀘스트 백업' }).catch((err) => {
+            if (err?.name !== 'AbortError') downloadBackup(json, name);
+          });
+          break;
+        }
+      } catch {}
+      downloadBackup(json, name);
+      break;
+    }
+    case 'copy-backup': {
+      const code = store.exportJson(true);
+      const done = () => toast('📋 백업 코드를 복사했어요. 새 브라우저에서 붙여넣기 하세요', 'good');
+      const fallback = () => {
+        const ta = document.createElement('textarea');
+        ta.value = code;
+        ta.setAttribute('readonly', '');
+        ta.style.cssText = 'position:fixed;top:0;left:0;opacity:0;';
+        document.body.appendChild(ta);
+        ta.select();
+        ta.setSelectionRange(0, code.length);
+        const ok = document.execCommand('copy');
+        ta.remove();
+        ok ? done() : toast('복사가 안 됐어요. 백업 내보내기를 써주세요', 'warn');
+      };
+      if (navigator.clipboard?.writeText) navigator.clipboard.writeText(code).then(done, fallback);
+      else fallback();
       break;
     }
     case 'reset':
@@ -1924,17 +1960,39 @@ document.addEventListener('click', (e) => {
   }
 });
 
+function downloadBackup(json, name) {
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob([json], { type: 'application/json' }));
+  a.download = name;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  // 바로 지우면 폰에서 다운로드가 실패할 수 있어 잠시 뒤에 정리
+  setTimeout(() => URL.revokeObjectURL(a.href), 60000);
+  toast('💾 백업 파일을 저장했어요 (다운로드 폴더)', 'good');
+}
+
+function importBackup(txt) {
+  try {
+    store.importJson(txt);
+    ui = freshUi();
+    view = 'today';
+    render();
+    toast('✅ 백업을 불러왔어요', 'good');
+  } catch (err) {
+    toast(`불러오기 실패: ${err.message}`, 'warn');
+  }
+}
+
 document.addEventListener('change', (e) => {
   const el = e.target;
   if (el.dataset?.act === 'import' && el.files?.[0]) {
-    el.files[0].text().then((txt) => {
-      try {
-        store.importJson(txt);
-        toast('백업을 불러왔어요', 'good');
-      } catch (err) {
-        toast(`불러오기 실패: ${err.message}`, 'warn');
-      }
-    });
+    // 오래된 폰 브라우저는 file.text()가 없어서 FileReader 사용
+    const reader = new FileReader();
+    reader.onload = () => importBackup(String(reader.result || ''));
+    reader.onerror = () => toast('파일을 읽지 못했어요', 'warn');
+    reader.readAsText(el.files[0]);
+    el.value = ''; // 같은 파일을 다시 골라도 동작하게
   }
 });
 
@@ -1969,6 +2027,11 @@ document.addEventListener('submit', (e) => {
     });
     view = 'today';
     toast(`환영해요, ${name}! 기상 체크인으로 하루를 시작하세요`, 'good');
+  } else if (kind === 'import-text') {
+    const code = String(fd.get('code') || '').trim();
+    if (!code) return toast('붙여넣은 내용이 없어요', 'warn');
+    if (!confirm('지금 기록을 이 백업으로 바꿀까요?')) return;
+    importBackup(code);
   } else if (kind === 'add-quest') {
     const charId = form.dataset.char || null;
     const offset = Number(fd.get('anchor'));

@@ -1380,3 +1380,5 @@ body.arcade-open { overflow: hidden; }
 .breath-btn { margin: 8px auto 0; display: block; }
 .edit-list .row-btns { display: flex; gap: 4px; flex-shrink: 0; }
 .edit-list li.editing { display: block; }
+.paste-backup { margin-top: 8px; text-align: left; }
+.paste-backup textarea { width: 100%; margin: 6px 0; font-size: 12px; }
