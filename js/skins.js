@@ -25,6 +25,8 @@ export const SKINS = [
   { id: 'outfit_black', slot: 'outfit', name: '시크 블랙', emoji: '🖤', cost: 200, color: '#4a4a5e' },
   { id: 'outfit_galaxy', slot: 'outfit', name: '은하 망토', emoji: '🌌', cost: 300, color: '#5a3fd1' },
   { id: 'outfit_gold', slot: 'outfit', name: '황금 갑옷', emoji: '🏆', cost: 450, color: '#e3b11f' },
+  // 상점에서 못 사는 특별 보상
+  { id: 'outfit_dragon', slot: 'outfit', name: '드래곤 비늘 망토', emoji: '🐉', cost: 0, color: '#2f8f6a', special: '주간 보스 4주 연속 처치' },
   // 머리
   { id: 'hat_flower', slot: 'hat', name: '꽃 핀', emoji: '🌼', cost: 100 },
   { id: 'hat_cat', slot: 'hat', name: '고양이 귀', emoji: '🐱', cost: 150 },

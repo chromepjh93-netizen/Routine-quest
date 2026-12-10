@@ -10,6 +10,7 @@ import { WORLDS, worldById, sceneSvg, applyWorldTheme, newlyUnlocked } from './w
 import { periodRange, aggregate, fmtDur } from './stats.js';
 import { WHEEL_PRESETS, wheelSvg, planSpin, openLuckyBox } from './minigames.js';
 import * as C from './crew.js';
+import * as B from './boss.js';
 
 const root = document.getElementById('app');
 let view = 'today';
@@ -510,7 +511,7 @@ function shopSkins(s) {
   const owned = s.wardrobe || [];
   const groups = Object.entries(SLOTS)
     .map(([slot, info]) => {
-      const cards = SKINS.filter((k) => k.slot === slot && !isStarter(k))
+      const cards = SKINS.filter((k) => k.slot === slot && !isStarter(k) && !k.special)
         .map((k) => {
           const has = owned.includes(k.id);
           const preview = spriteSvg({ kind: 'body', color: '#3aa67a', hair: '#4a3328', size: 56, equip: withHair({ [slot]: k.id }, s.player.gender) });
@@ -890,6 +891,46 @@ const ago = (iso) => {
   return `${Math.round(min / 1440)}일 전`;
 };
 
+// 크루 보스 칸 (평소 루틴이 그대로 데미지)
+function bossPanel(s, c, key) {
+  const ids = c.members.map((m) => m.user_id);
+  if (!ids.length) return '';
+  const day = B.dailyFight(ids, c.stats, key);
+  const week = B.weeklyFight(ids, c.stats, B.weekStart(key));
+  const hour = s.settings.dayStartHour;
+  const fight = (f, title) => {
+    const mine = f.by.find((x) => x.uid === c.me)?.dmg || 0;
+    const hits = f.by
+      .filter((x) => x.dmg > 0)
+      .map((x) => `<span class="chip tiny ${x.uid === c.me ? 'on' : ''}">${x.dmg === f.top ? '🏅' : ''}${esc(C.nameOf(x.uid))} ${x.dmg}</span>`)
+      .join('');
+    return `<div class="boss ${f.killed ? 'dead' : ''}">
+      <div class="boss-face">${f.boss.emoji}</div>
+      <div class="boss-main">
+        <div><b>${title} · ${f.boss.name}</b> <span class="small muted">⏰ ${B.timeLeft(f.kind, f.period, hour)}</span></div>
+        ${bar(Math.max(0, f.hp - f.total), f.hp, 'hp')}
+        <div class="small">${f.killed ? '💥 <b>처치!</b>' : `남은 HP <b>${f.hp - f.total}</b>`} · ${Math.min(f.total, f.hp)}/${f.hp}${f.bonus ? ` <span class="muted">(일일 보스 처치 보너스 +${f.bonus})</span>` : ''} · 내 데미지 ${mine}</div>
+        <div class="chips boss-hits">${hits || '<span class="small muted">아직 아무도 공격하지 않았어요</span>'}</div>
+      </div>
+    </div>`;
+  };
+  const todo = B.claimables(ids, c.stats, c.me, key, C.claimedKeys());
+  const claim = todo.length
+    ? `<div class="boss-claim"><ul class="log small">${todo
+        .map((f) => {
+          const r = B.rewardOf(f, c.me);
+          return `<li>${f.boss.emoji} ${f.kind === 'daily' ? `${f.period.slice(5)} 일일` : '주간'} ${f.boss.name} — ${f.killed ? '처치' : '참여'} 보상 🪙${r.gold} · 경험치 ${r.xp}${r.mvp ? ' 🏅MVP' : ''}</li>`;
+        })
+        .join('')}</ul><button class="btn primary" data-act="boss-claim">🎁 보스 보상 받기 (${todo.length})</button></div>`
+    : '';
+  return `<section class="panel boss-panel">
+    ${fight(day, '🌅 오늘의 보스')}
+    ${fight(week, '🐉 이번 주 보스')}
+    ${claim}
+    <p class="small muted">⚔️ 퀘스트 1개 10 · ☀️기상 20 · ✅하루 목표 달성 30 · ⏱️집중 10분 5 (최대 60)</p>
+  </section>`;
+}
+
 // 크루 들어가기 / 만들기 칸
 function crewForms() {
   return `
@@ -996,7 +1037,7 @@ function crewView(s) {
   </div></section>`;
   if (ui.crewAdd && canAdd) return `${err}${inbox}${switcher}${crewForms()}`;
 
-  return `${err}${inbox}${switcher}
+  return `${err}${inbox}${switcher}${bossPanel(s, c, key)}
   <section class="panel">
     <div class="crew-head">
       <h2>🏆 ${esc(c.info.name)}</h2>
@@ -1080,7 +1121,7 @@ function tryOn(s, m) {
   const has = canWear(s, k);
   const wearing = withHair(now, s.player.gender)[k.slot] === k.id;
   const canBuy = s.player.gold >= k.cost;
-  const others = SKINS.filter((x) => x.slot === k.slot && (!isStarter(x) || x.gender === s.player.gender));
+  const others = SKINS.filter((x) => x.slot === k.slot && (!isStarter(x) || x.gender === s.player.gender) && (!x.special || canWear(s, x)));
   return `<div class="modal-back" data-act="close-modal"><div class="modal char-modal try-modal" data-stop>
     <h2>👀 입어보기 · ${k.emoji} ${esc(k.name)}</h2>
     <div class="chips try-targets">${targets
@@ -1539,6 +1580,38 @@ document.addEventListener('click', (e) => {
       const text = `루틴 퀘스트 크루 "${C.crew.info.name}"에 들어와! 앱: ${link} · 크루 탭에서 초대 코드 ${C.crew.info.code} 입력`;
       if (navigator.share) navigator.share({ text }).catch(() => {});
       else navigator.clipboard?.writeText(text).then(() => toast('초대 문구를 복사했어요', 'good'), () => toast(`초대 코드: ${C.crew.info.code}`));
+      break;
+    }
+    case 'boss-claim': {
+      const c = C.crew;
+      const ids = c.members.map((m) => m.user_id);
+      const todo = B.claimables(ids, c.stats, c.me, todayKey(), C.claimedKeys());
+      el.disabled = true;
+      (async () => {
+        const got = [];
+        for (const f of todo) {
+          try {
+            got.push({ f, r: await C.claimBoss(f.kind, f.period) });
+          } catch (e) {
+            toast(e.message, 'warn');
+          }
+        }
+        if (!got.length) return render();
+        let ups = 0;
+        store.update((st) => {
+          for (const { f, r } of got) {
+            st.player.gold += r.gold;
+            ups += G.addXp(st.player, r.xp);
+            if (r.skin && !st.wardrobe.includes(r.skin)) st.wardrobe.push(r.skin);
+            st.log.unshift({ at: Date.now(), text: `${f.boss.emoji} ${f.boss.name} ${r.result === 'kill' ? '처치' : '참여'} 보상 (+${r.gold}G, 경험치 +${r.xp})${r.mvp ? ' 🏅MVP' : ''}` });
+          }
+        });
+        const gold = got.reduce((a, x) => a + x.r.gold, 0);
+        toast(`⚔️ 보스 보상 ${got.length}개! 🪙 +${gold}G${got.some((x) => x.r.mvp) ? ' · 🏅 MVP!' : ''}`, 'good');
+        if (got.some((x) => x.r.skin)) toast('🐉 4주 연속 처치! 드래곤 비늘 망토를 얻었어요', 'good');
+        if (ups) celebrate({ ups, level: store.get().player.level }, store.get().player.name, () => bodySprite(store.get().player, 96));
+        render();
+      })();
       break;
     }
     case 'crew-switch':

@@ -37,6 +37,7 @@ export const crew = {
   links: [], // 누가 어느 크루에 있는지 [{ crew_id, user_id }]
   people: [], // 내 크루들에 있는 모든 사람의 프로필
   allGifts: [],
+  claims: [], // 내가 받은 보스 보상 [{ crew_id, boss_key }]
   // 아래는 지금 보고 있는 크루 기준 (화면에서 씀)
   info: null, // { id, name, code }
   members: [],
@@ -73,15 +74,15 @@ export const configured = () => !!(SUPABASE_URL && SUPABASE_KEY);
 try {
   const c = JSON.parse(localStorage.getItem(CACHE_KEY) || 'null');
   if (c?.list) {
-    Object.assign(crew, { list: c.list, currentId: c.currentId, links: c.links || [], people: c.people || [], stats: c.stats || [], allGifts: c.allGifts || [], me: c.me });
+    Object.assign(crew, { list: c.list, currentId: c.currentId, links: c.links || [], people: c.people || [], stats: c.stats || [], allGifts: c.allGifts || [], claims: c.claims || [], me: c.me });
     applyCurrent();
   }
 } catch {}
 
 function cache() {
   try {
-    const { list, currentId, links, people, stats, allGifts, me } = crew;
-    localStorage.setItem(CACHE_KEY, JSON.stringify({ list, currentId, links, people, stats, allGifts, me }));
+    const { list, currentId, links, people, stats, allGifts, claims, me } = crew;
+    localStorage.setItem(CACHE_KEY, JSON.stringify({ list, currentId, links, people, stats, allGifts, claims, me }));
   } catch {}
 }
 
@@ -135,12 +136,13 @@ export async function refresh() {
       return true;
     }
     const users = [...new Set(links.map((l) => l.user_id))];
-    const since = G.addDays(G.dayKey(new Date()), -6);
-    const [c, m, st, gf] = await Promise.all([
+    const since = G.addDays(G.dayKey(new Date()), -14); // 지난주 주간 보스까지 계산하려고 2주치
+    const [c, m, st, gf, bc] = await Promise.all([
       client.from('crews').select('id,name,code,created_at').in('id', crewIds),
       client.from('members').select('user_id,nickname,avatar,level,updated_at').in('user_id', users),
       client.from('daily_stats').select('user_id,day,done,goal,achieved,streak,xp,focus_min,woke,updated_at').in('user_id', users).gte('day', since),
       client.from('gifts').select('id,crew_id,from_id,to_id,kind,amount,message,created_at,claimed_at').order('created_at', { ascending: false }).limit(80),
+      client.from('boss_claims').select('crew_id,boss_key').order('claimed_at', { ascending: false }).limit(200),
     ]);
     for (const r of [c, m, st, gf]) if (r.error) throw r.error;
     // 들어간 순서대로
@@ -151,6 +153,7 @@ export async function refresh() {
       people: m.data,
       stats: st.data,
       allGifts: gf.data,
+      claims: bc.error ? crew.claims : bc.data, // 보스 서버 설정 전이면 그냥 비워둠
       status: 'ready',
       error: '',
       loadedAt: Date.now(),
@@ -278,6 +281,19 @@ export async function claimAll() {
     if (ids.has(g.id)) g.claimed_at = new Date().toISOString();
   });
   applyCurrent();
+  cache();
+  return data;
+}
+
+// ---------- 보스 보상 ----------
+
+export const claimedKeys = (crewId = crew.currentId) => new Set(crew.claims.filter((x) => x.crew_id === crewId).map((x) => x.boss_key));
+
+export async function claimBoss(kind, period, crewId = crew.currentId) {
+  if (!(await ready())) throw new Error(crew.error || '서버에 연결할 수 없어요');
+  const { data, error } = await client.rpc('claim_boss', { target_crew: crewId, boss_kind: kind, period });
+  if (error) throw new Error(niceError(error));
+  crew.claims.unshift({ crew_id: data.crew_id, boss_key: data.boss_key });
   cache();
   return data;
 }
