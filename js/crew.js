@@ -4,6 +4,7 @@
 
 import { SUPABASE_URL, SUPABASE_KEY } from './config.js';
 import * as G from './game.js';
+import { withHair } from './skins.js';
 
 const CACHE_KEY = 'routine-quest-crew';
 
@@ -164,7 +165,7 @@ async function pushNow(s) {
   if (!crew.info || !client || !s?.onboarded) return;
   const key = G.dayKey(new Date(), s.settings.dayStartHour);
   const rows = [summary(s, G.addDays(key, -1)), summary(s, key)].map((r) => ({ ...r, user_id: crew.me, crew_id: crew.info.id, updated_at: new Date().toISOString() }));
-  const prof = { nickname: s.player.name.slice(0, 12) || '모험가', avatar: { equip: s.player.equip || {}, level: s.player.level }, level: s.player.level };
+  const prof = { nickname: s.player.name.slice(0, 12) || '모험가', avatar: { equip: withHair(s.player.equip, s.player.gender), level: s.player.level }, level: s.player.level };
   const sig = JSON.stringify([rows.map((r) => ({ ...r, updated_at: 0 })), prof]);
   if (sig === lastPushed) return;
   const [a, b] = await Promise.all([

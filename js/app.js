@@ -4,7 +4,7 @@ import * as store from './store.js';
 import * as G from './game.js';
 import { CLASSES, TYPE_INFO, MOODS } from './data.js';
 import { spriteSvg } from './sprites.js';
-import { SKINS, SLOTS, skinById } from './skins.js';
+import { SKINS, SLOTS, skinById, GENDERS, starterHairs, isStarter, withHair, canWear, defaultHair } from './skins.js';
 import { illustrationSvg } from './illust.js';
 import { WORLDS, worldById, sceneSvg, applyWorldTheme, newlyUnlocked } from './worlds.js';
 import { periodRange, aggregate, fmtDur } from './stats.js';
@@ -18,6 +18,8 @@ let ui = freshUi();
 function freshUi() {
   return {
     onboardPick: new Set(['scholar']),
+    onboardGender: 'f',
+    onboardHair: 'hair_long',
     editingChar: null,
     modal: null,
     shopTab: 'rewards',
@@ -37,11 +39,11 @@ const todayKey = () => G.dayKey(new Date(), store.get().settings.dayStartHour);
 
 function charSprite(ch, size = 64) {
   const cls = CLASSES[ch.classId] || CLASSES.custom;
-  return spriteSvg({ kind: ch.classId, color: ch.color || cls.color, hair: cls.hair, stage: G.stageOf(ch.level), size, equip: ch.equip || {} });
+  return spriteSvg({ kind: ch.classId, color: ch.color || cls.color, hair: cls.hair, stage: G.stageOf(ch.level), size, equip: withHair(ch.equip, store.get().player.gender) });
 }
 
 function bodySprite(p, size = 64) {
-  return spriteSvg({ kind: 'body', color: '#3aa67a', hair: '#4a3328', stage: G.stageOf(p.level), size, equip: p.equip || {} });
+  return spriteSvg({ kind: 'body', color: '#3aa67a', hair: '#4a3328', stage: G.stageOf(p.level), size, equip: withHair(p.equip, p.gender) });
 }
 
 // 캐릭터 그림을 누르면 일러스트 상세 창이 열리도록 감쌈
@@ -150,7 +152,7 @@ function onboarding() {
   <div class="onboard">
     <div class="title-card">
       <div class="title-sprites">${Object.values(CLASSES)
-        .map((c) => spriteSvg({ kind: c.id, color: c.color, hair: c.hair, size: 56 }))
+        .map((c) => spriteSvg({ kind: c.id, color: c.color, hair: c.hair, size: 56, equip: { hair: ui.onboardHair } }))
         .join('')}</div>
       <h1>루틴 퀘스트</h1>
       <p>할 일을 하면 캐릭터가 자라는 생활 RPG</p>
@@ -159,18 +161,14 @@ function onboarding() {
       <label class="field">모험가 이름 (나)
         <input name="name" required maxlength="12" placeholder="예: 별빛모험가" autocomplete="off" />
       </label>
+      <div class="field">성별</div>
+      <div class="chips gender-pick">${Object.entries(GENDERS)
+        .map(([g, x]) => `<button type="button" class="chip ${ui.onboardGender === g ? 'on' : ''}" data-act="pick-gender" data-id="${g}">${x.emoji} ${x.label}</button>`)
+        .join('')}</div>
+      <div class="field">헤어스타일 <small class="muted">(상점에서 더 살 수 있어요)</small></div>
+      <div class="hair-grid">${hairCards()}</div>
       <div class="field">함께 키울 캐릭터 (여러 개 선택 가능)</div>
-      <div class="class-grid">
-        ${Object.values(CLASSES)
-          .map(
-            (c) => `
-          <button type="button" class="class-card ${picks.has(c.id) ? 'on' : ''}" data-act="pick-class" data-id="${c.id}">
-            ${spriteSvg({ kind: c.id, color: c.color, hair: c.hair, size: 48 })}
-            <b>${c.emoji} ${c.name}</b><small>${c.desc}</small>
-          </button>`
-          )
-          .join('')}
-      </div>
+      <div class="class-grid">${classCards()}</div>
       <div class="field">🌙 나의 수면 목표</div>
       <div class="sleep-setup">
         <div class="row">
@@ -199,6 +197,49 @@ function onboarding() {
       <p class="small muted">이전 기기의 설정 → 데이터 → 백업 내보내기로 만든 파일을 골라주세요.</p>
     </section>
   </div>`;
+}
+
+function hairCards() {
+  return starterHairs(ui.onboardGender)
+    .map(
+      (k) => `<button type="button" class="class-card ${ui.onboardHair === k.id ? 'on' : ''}" data-act="pick-hair" data-id="${k.id}">
+        ${spriteSvg({ kind: 'body', size: 48, equip: { hair: k.id } })}<b>${k.emoji} ${k.name}</b></button>`
+    )
+    .join('');
+}
+
+function classCards() {
+  return Object.values(CLASSES)
+    .map(
+      (c) => `
+          <button type="button" class="class-card ${ui.onboardPick.has(c.id) ? 'on' : ''}" data-act="pick-class" data-id="${c.id}">
+            ${spriteSvg({ kind: c.id, color: c.color, hair: c.hair, size: 48, equip: { hair: ui.onboardHair } })}
+            <b>${c.emoji} ${c.name}</b><small>${c.desc}</small>
+          </button>`
+    )
+    .join('');
+}
+
+// 시작 화면에서 성별/헤어를 바꾸면 입력한 이름이 지워지지 않게 그 부분만 다시 그림
+function refreshOnboardLooks() {
+  document.querySelectorAll('.gender-pick .chip').forEach((b) => b.classList.toggle('on', b.dataset.id === ui.onboardGender));
+  const hg = document.querySelector('.hair-grid');
+  if (hg) hg.innerHTML = hairCards();
+  const cg = document.querySelector('.class-grid');
+  if (cg) cg.innerHTML = classCards();
+  const ts = document.querySelector('.title-sprites');
+  if (ts) ts.innerHTML = Object.values(CLASSES).map((c) => spriteSvg({ kind: c.id, color: c.color, hair: c.hair, size: 56, equip: { hair: ui.onboardHair } })).join('');
+}
+
+// 성별을 아직 안 고른 기존 사용자용 안내
+function genderAsk(s) {
+  if (s.player.gender) return '';
+  return `<section class="panel slim center gender-ask">
+    <p>캐릭터 성별을 골라주세요. 성별에 맞는 기본 헤어 3가지가 열려요.</p>
+    <div class="chips">${Object.entries(GENDERS)
+      .map(([g, x]) => `<button class="chip" data-act="set-gender" data-id="${g}">${x.emoji} ${x.label}</button>`)
+      .join('')}</div>
+  </section>`;
 }
 
 // ---------- 오늘 ----------
@@ -300,7 +341,7 @@ function today(s) {
         </section>`
     : '';
 
-  return `${wakeCard}${questGroups}${sleepCard}`;
+  return `${genderAsk(s)}${wakeCard}${questGroups}${sleepCard}`;
 }
 
 // ---------- 파티 ----------
@@ -468,10 +509,10 @@ function shopSkins(s) {
   const owned = s.wardrobe || [];
   const groups = Object.entries(SLOTS)
     .map(([slot, info]) => {
-      const cards = SKINS.filter((k) => k.slot === slot)
+      const cards = SKINS.filter((k) => k.slot === slot && !isStarter(k))
         .map((k) => {
           const has = owned.includes(k.id);
-          const preview = spriteSvg({ kind: 'body', color: '#3aa67a', hair: '#4a3328', size: 56, equip: { [slot]: k.id } });
+          const preview = spriteSvg({ kind: 'body', color: '#3aa67a', hair: '#4a3328', size: 56, equip: withHair({ [slot]: k.id }, s.player.gender) });
           return `<div class="reward skin ${has ? 'owned' : ''}">
             <button class="sprite-btn" data-act="try-skin" data-id="${k.id}" aria-label="입어보기">${preview}</button>
             <div class="reward-title">${k.emoji} ${esc(k.name)}</div>
@@ -782,17 +823,18 @@ function charDetail(s, id) {
     color: isBody ? '#3aa67a' : t.color || cls.color,
     hair: isBody ? '#4a3328' : cls.hair,
     stage: G.stageOf(t.level),
-    equip,
+    equip: withHair(equip, s.player.gender),
     world: s.world?.current,
     uid: 'detail',
   });
   const owned = s.wardrobe || [];
   const slots = Object.entries(SLOTS)
     .map(([slot, info]) => {
-      const mine = SKINS.filter((k) => k.slot === slot && owned.includes(k.id));
+      const mine = SKINS.filter((k) => k.slot === slot && canWear(s, k));
+      const worn = slot === 'hair' ? withHair(equip, s.player.gender).hair : equip[slot];
       return `<div class="equip-row"><span class="equip-label">${info.emoji} ${info.label}</span><div class="chips">
-        <button class="chip ${!equip[slot] ? 'on' : ''}" data-act="equip" data-target="${id}" data-slot="${slot}" data-skin="">기본</button>
-        ${mine.map((k) => `<button class="chip ${equip[slot] === k.id ? 'on' : ''}" data-act="equip" data-target="${id}" data-slot="${slot}" data-skin="${k.id}">${k.emoji} ${esc(k.name)}</button>`).join('')}
+        ${slot === 'hair' ? '' : `<button class="chip ${!equip[slot] ? 'on' : ''}" data-act="equip" data-target="${id}" data-slot="${slot}" data-skin="">기본</button>`}
+        ${mine.map((k) => `<button class="chip ${worn === k.id ? 'on' : ''}" data-act="equip" data-target="${id}" data-slot="${slot}" data-skin="${k.id}">${k.emoji} ${esc(k.name)}</button>`).join('')}
       </div></div>`;
     })
     .join('');
@@ -812,8 +854,8 @@ function charDetail(s, id) {
     ${bar(t.xp, G.xpToNext(t.level), 'xp')}
     <p class="small muted">${t.xp} / ${G.xpToNext(t.level)} XP</p>
     <h3>꾸미기</h3>
-    ${owned.length ? slots : '<p class="small muted">아직 스킨이 없어요. 상점 → 꾸미기에서 살 수 있어요.</p>'}
-    <div class="row center"><button class="btn" data-act="close-modal">닫기</button>${owned.length ? '' : '<button class="btn primary" data-act="go-shop-skins">상점 가기</button>'}</div>
+    ${slots}
+    <div class="row center"><button class="btn" data-act="close-modal">닫기</button><button class="btn" data-act="go-shop-skins">🛒 상점에서 더 보기</button></div>
   </div></div>`;
 }
 
@@ -827,7 +869,7 @@ const GIFT_INFO = {
 
 function avatarOf(m, size = 40) {
   const av = m.avatar || {};
-  return spriteSvg({ kind: 'body', color: '#3aa67a', hair: '#4a3328', stage: G.stageOf(av.level || m.level || 1), size, equip: av.equip || {} });
+  return spriteSvg({ kind: 'body', color: '#3aa67a', hair: '#4a3328', stage: G.stageOf(av.level || m.level || 1), size, equip: withHair(av.equip) });
 }
 
 const ago = (iso) => {
@@ -991,7 +1033,7 @@ function lookOf(s, id, equip) {
     color: isBody ? '#3aa67a' : t.color || cls.color,
     hair: isBody ? '#4a3328' : cls.hair,
     stage: G.stageOf(t.level),
-    equip,
+    equip: withHair(equip, s.player.gender),
   };
   return {
     illust: illustrationSvg({ ...base, world: s.world?.current, uid: `try-${id}-${Object.values(equip).join('-')}` }),
@@ -1009,10 +1051,10 @@ function tryOn(s, m) {
   const after = { ...now, [k.slot]: k.id };
   const a = lookOf(s, tid, now);
   const b = lookOf(s, tid, after);
-  const has = (s.wardrobe || []).includes(k.id);
-  const wearing = now[k.slot] === k.id;
+  const has = canWear(s, k);
+  const wearing = withHair(now, s.player.gender)[k.slot] === k.id;
   const canBuy = s.player.gold >= k.cost;
-  const others = SKINS.filter((x) => x.slot === k.slot);
+  const others = SKINS.filter((x) => x.slot === k.slot && (!isStarter(x) || x.gender === s.player.gender));
   return `<div class="modal-back" data-act="close-modal"><div class="modal char-modal try-modal" data-stop>
     <h2>👀 입어보기 · ${k.emoji} ${esc(k.name)}</h2>
     <div class="chips try-targets">${targets
@@ -1026,7 +1068,7 @@ function tryOn(s, m) {
     <div class="chips try-others">${others
       .map((x) => `<button class="chip ${x.id === k.id ? 'on' : ''}" data-act="try-skin" data-id="${x.id}">${x.emoji} ${esc(x.name)}</button>`)
       .join('')}</div>
-    <p class="small muted center">🪙 보유 ${s.player.gold}G · 이 아이템 ${k.cost}G</p>
+    <p class="small muted center">🪙 보유 ${s.player.gold}G · ${isStarter(k) ? '기본 헤어 (무료)' : `이 아이템 ${k.cost}G`}</p>
     <div class="row center">
       <button class="btn" data-act="close-modal">닫기</button>
       ${
@@ -1056,6 +1098,10 @@ function settings(s) {
     <h2>⚙️ 설정</h2>
     <form data-form="settings">
       <label class="field">이름 <input name="name" maxlength="12" value="${esc(s.player.name)}" /></label>
+      <div class="field">성별 <small class="muted">(바꾸면 기본 헤어 3가지가 바뀌어요)</small></div>
+      <div class="chips">${Object.entries(GENDERS)
+        .map(([g, x]) => `<button type="button" class="chip ${s.player.gender === g ? 'on' : ''}" data-act="set-gender" data-id="${g}">${x.emoji} ${x.label}</button>`)
+        .join('')}</div>
       <div class="field">요일별 목표 (취침 = 그날 밤)</div>
       <table class="sleep-table">
         <tr><th>요일</th><th>취침</th><th>기상</th></tr>
@@ -1515,6 +1561,25 @@ document.addEventListener('click', (e) => {
         toast(e.message, 'warn');
       });
       break;
+    case 'pick-gender':
+      ui.onboardGender = id;
+      ui.onboardHair = defaultHair(id);
+      refreshOnboardLooks();
+      break;
+    case 'pick-hair':
+      ui.onboardHair = id;
+      refreshOnboardLooks();
+      break;
+    case 'set-gender':
+      store.update((st) => {
+        st.player.gender = id;
+        // 아직 헤어를 정하지 않은 캐릭터는 성별 기본 헤어로
+        for (const t of [st.player, ...st.characters]) {
+          if (t.equip?.hair && !canWear(st, skinById(t.equip.hair))) t.equip = { ...t.equip, hair: null };
+        }
+      });
+      toast(`${GENDERS[id].emoji} 기본 헤어가 열렸어요! 캐릭터 그림을 눌러 바꿔보세요`, 'good');
+      break;
     case 'pick-class':
       // 다시 그리지 않고 버튼 모양만 바꿔서 입력한 이름이 지워지지 않게 함
       ui.onboardPick.has(id) ? ui.onboardPick.delete(id) : ui.onboardPick.add(id);
@@ -1722,7 +1787,10 @@ document.addEventListener('submit', (e) => {
       sl.stepMin = Number(fd.get('stepMin')) || 15;
       sl.bed = [0, 1, 2, 3, 4, 5, 6].map(() => goalBed);
       sl.wake = [0, 1, 2, 3, 4, 5, 6].map((d) => (d === 0 || d === 6 ? endWake : wkWake));
+      st.player.gender = ui.onboardGender;
+      st.player.equip = { ...(st.player.equip || {}), hair: ui.onboardHair };
       ui.onboardPick.forEach((cid) => G.createCharacter(st, cid));
+      st.characters.forEach((c) => (c.equip = { ...(c.equip || {}), hair: ui.onboardHair }));
       G.seedBodyQuests(st);
       st.settings.startDate = todayKey();
       st.onboarded = true;

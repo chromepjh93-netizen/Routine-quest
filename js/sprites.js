@@ -2,12 +2,13 @@
 
 import { PIXEL, skinById } from './skins.js';
 
+// 머리카락 없는 기본 몸 (헤어는 HAIR에서 덧그림)
 const BASE = [
   '................',
   '.....kkkkkk.....',
-  '....khhhhhhk....',
-  '...khhhhhhhhk...',
-  '...khhsssshhk...',
+  '....kssssssk....',
+  '...kssssssssk...',
+  '...kssssssssk...',
   '...kssssssssk...',
   '...ksessssesk...',
   '...kpssmmsspk...',
@@ -20,6 +21,36 @@ const BASE = [
   '...kdddkkdddk...',
   '...kkkk..kkkk...',
 ];
+
+// 헤어스타일: back은 몸 뒤, front는 얼굴 위에 그림 (r = 리본)
+const E = '................';
+const HAIR = {
+  hair_basic: { front: [E, '.....kkkkkk.....', '....khhhhhhk....', '...khhhhhhhhk...', '...khhsssshhk...'] },
+  hair_twin: {
+    front: [E, '.....kkkkkk.....', '..r.khhhhhhk.r..', '.khkhhhhhhhhkhk.', '.khkhhsssshhkhk.', '.khk........khk.', '.khk........khk.', '.khk........khk.', '..k..........k..'],
+  },
+  hair_bob: {
+    front: [E, '.....kkkkkk.....', '...kkhhhhhhkk...', '..khhhhhhhhhhk..', '..khhhhhhhhhhk..', '..khh......hhk..', '..khh......hhk..', '..khh......hhk..', '...kk......kk...'],
+  },
+  hair_long: {
+    back: [E, E, E, E, E, '..hh........hh..', '..hh........hh..', '..hh........hh..', '..hh........hh..', '..hh........hh..', '..hh........hh..', '.hhh........hhh.', '.kkk........kkk.'],
+    front: [E, '.....kkkkkk.....', '....khhhhhhk....', '...khhhhhhhhk...', '..khhhhsshhhhk..', '..khh......hhk..', '..khh......hhk..', '..khh......hhk..', '..khh......hhk..'],
+  },
+  hair_sport: { front: [E, '.....kkkkkk.....', '....khhhhhhk....', '...khhhhhhhhk...', E, '...kh......hk...'] },
+  hair_dandy: { front: [E, '....kkkkkkk.....', '...khhhhhhhk....', '...khhhhhhhhk...', '...khhhhhsssk...', '...kh.......k...'] },
+  hair_perm: {
+    front: [E, '....kkkkkkkk....', '...khhhhhhhhk...', '..khhhhhhhhhhk..', '..khshhshhshhk..', '..khh......hhk..', '..kh........hk..'],
+  },
+  hair_pony: {
+    front: [E, '.....kkkkkk.....', '....khhhhhhrk...', '...khhhhhhhhkhk.', '...khsssssshkhk.', '............khk.', '............khk.', '.............k..'],
+  },
+  hair_afro: {
+    front: ['....kkkkkkkk....', '..kkhhhhhhhhkk..', '.khhhhhhhhhhhhk.', '.khhhhhhhhhhhhk.', '.khhhhsssshhhhk.', 'khhh........hhhk', '.khh........hhk.', '..kk........kk..'],
+  },
+  hair_wolf: {
+    front: [E, '.....kkkkkk.....', '....khhhhhhk....', '...khhhhhhhhk...', '...khshhshhshk..', '..kh........hk..', '..kh........hk..', '.kh..........hk.', '.k............k.'],
+  },
+};
 
 const ACCESSORY = {
   scholar: [
@@ -169,7 +200,8 @@ export function spriteSvg({ kind = 'body', color = '#3aa67a', hair = '#5b3a29', 
   let acc = ACCESSORY[kind] || [];
   // 모자를 쓰면 직업 모자(윗줄 4개)는 숨김
   if (equip.hat) acc = acc.map((row, y) => (y < 4 ? '................' : row));
-  const layers = [BASE, acc, STAGE[stage] || [], PIXEL[equip.face] || [], PIXEL[equip.hat] || []];
+  const hairArt = HAIR[equip.hair] || HAIR.hair_basic;
+  const layers = [hairArt.back || [], BASE, hairArt.front || [], acc, STAGE[stage] || [], PIXEL[equip.face] || [], PIXEL[equip.hat] || []];
   let rects = '';
   layers.forEach((layer) => {
     layer.forEach((row, y) => {

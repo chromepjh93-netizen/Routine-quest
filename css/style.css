@@ -1319,3 +1319,8 @@ input[type='color'] {
 .gift-btns .chip { padding: 2px 6px; font-size: 14px; }
 .inbox { border-color: #e3b11f; }
 .bar.done .bar-fill { background: #3aa67a; }
+
+/* 시작 화면: 성별 / 헤어 고르기 */
+.gender-pick { margin-bottom: 4px; }
+.hair-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-bottom: 8px; }
+.gender-ask .chips { justify-content: center; }

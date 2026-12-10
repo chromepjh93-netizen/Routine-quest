@@ -77,6 +77,71 @@ function hatSkin(id, hair) {
   }
 }
 
+// 헤어스타일: back은 몸 뒤, front는 얼굴 위
+function hairSvg(id, h) {
+  const st = `fill="${h}" stroke="#2a1e2e" stroke-width="3"`;
+  const mirror = (d) => `<path d="${d}" ${st}/><path d="${d}" ${st} transform="translate(300 0) scale(-1 1)"/>`;
+  const bangs = `<path d="M88 140 Q90 74 150 72 Q210 74 212 140 Q196 112 172 114 Q162 98 150 114 Q136 100 126 116 Q104 112 88 140 Z" ${st}/>`;
+  const cap = `<ellipse cx="150" cy="134" rx="72" ry="68" ${st}/>`;
+  switch (id) {
+    case 'hair_twin':
+      return {
+        back: cap + mirror('M88 112 Q36 140 50 226 Q64 250 82 226 Q72 172 100 132 Z'),
+        front: bangs + `<g fill="#ff7a9a" stroke="#2a1e2e" stroke-width="2"><circle cx="90" cy="116" r="9"/><circle cx="210" cy="116" r="9"/></g>`,
+      };
+    case 'hair_bob':
+      return {
+        back: `<path d="M78 140 Q76 66 150 64 Q224 66 222 140 L226 206 Q190 214 150 206 Q110 214 74 206 Z" ${st}/>`,
+        front: `<path d="M86 140 Q86 74 150 72 Q214 74 214 140 Q212 126 204 124 L96 124 Q88 126 86 140 Z" ${st}/>` + mirror('M88 126 L80 202 Q94 210 106 200 L104 128 Z'),
+      };
+    case 'hair_long':
+      return {
+        back: `<path d="M78 140 Q76 64 150 62 Q224 64 222 140 L236 290 Q150 304 64 290 Z" ${st}/>`,
+        front: `<path d="M86 150 Q84 72 150 70 Q216 72 214 150 Q204 104 150 94 Q96 104 86 150 Z" ${st}/>` + mirror('M90 128 Q78 200 94 252 L110 248 Q98 190 108 124 Z'),
+      };
+    case 'hair_sport':
+      return {
+        back: `<ellipse cx="150" cy="130" rx="64" ry="58" ${st}/>`,
+        front: `<path d="M90 130 Q90 78 150 76 Q210 78 210 130 Q198 104 150 102 Q102 104 90 130 Z" ${st}/>`,
+      };
+    case 'hair_dandy':
+      return {
+        back: `<ellipse cx="150" cy="132" rx="68" ry="62" ${st}/>`,
+        front: `<path d="M86 150 Q82 70 150 66 Q218 68 214 140 Q208 116 194 108 Q160 118 104 148 Q94 148 86 150 Z" ${st}/><path d="M120 92 Q160 80 200 100" stroke="#2a1e2e" stroke-width="2" fill="none" opacity="0.45"/>`,
+      };
+    case 'hair_perm':
+      return {
+        back: `<path d="M76 150 Q72 64 150 62 Q228 64 224 150 Q228 190 206 200 L94 200 Q72 190 76 150 Z" ${st}/>`,
+        front:
+          `<path d="M84 148 Q82 70 150 68 Q218 70 216 148 Q208 126 198 130 Q190 106 172 118 Q160 98 146 118 Q130 100 120 120 Q104 108 100 132 Q92 128 84 148 Z" ${st}/>` +
+          [[84, 168, 14], [216, 168, 14], [88, 192, 11], [212, 192, 11]].map(([x, y, r]) => `<circle cx="${x}" cy="${y}" r="${r}" ${st}/>`).join(''),
+      };
+    case 'hair_pony':
+      return {
+        back: cap + `<path d="M198 92 Q268 108 250 214 Q240 240 226 216 Q244 150 188 118 Z" ${st}/>`,
+        front: `<path d="M88 138 Q88 72 150 70 Q212 72 212 138 Q192 98 150 98 Q108 98 88 138 Z" ${st}/><circle cx="204" cy="100" r="9" fill="#ff7a9a" stroke="#2a1e2e" stroke-width="2"/>`,
+      };
+    case 'hair_afro': {
+      const puffs = [];
+      for (let a = 150; a <= 390; a += 24) {
+        const r = (a * Math.PI) / 180;
+        puffs.push(`<circle cx="${(150 + 72 * Math.cos(r)).toFixed(1)}" cy="${(128 + 64 * Math.sin(r)).toFixed(1)}" r="28" ${st}/>`);
+      }
+      return {
+        back: puffs.join('') + `<ellipse cx="150" cy="128" rx="80" ry="70" fill="${h}"/>`,
+        front: [100, 124, 150, 176, 200].map((x, i) => `<circle cx="${x}" cy="${i % 2 ? 96 : 102}" r="17" ${st}/>`).join(''),
+      };
+    }
+    case 'hair_wolf':
+      return {
+        back: `<path d="M78 140 Q76 66 150 64 Q224 66 222 140 L228 198 L210 186 L214 214 L194 196 L106 196 L86 214 L90 186 L72 198 Z" ${st}/>`,
+        front: `<path d="M86 146 Q84 70 150 68 Q216 70 214 146 L204 116 L194 136 L182 110 L168 130 L152 108 L138 130 L124 110 L112 134 L98 116 Z" ${st}/>`,
+      };
+    default:
+      return { back: cap, front: bangs };
+  }
+}
+
 function faceSkin(id) {
   switch (id) {
     case 'face_blush':
@@ -96,6 +161,7 @@ export function illustrationSvg({ kind = 'body', color = '#3aa67a', hair = '#5b3
   const pants = shade(body, -70);
   const hasHat = !!equip.hat;
   const prop = classProps(kind, hasHat, body);
+  const hairArt = hairSvg(equip.hair, hair);
   const skin = '#ffe0c4';
   const W = 300;
   const H = 340;
@@ -115,6 +181,7 @@ export function illustrationSvg({ kind = 'body', color = '#3aa67a', hair = '#5b3
     ${aura}
     <ellipse cx="150" cy="306" rx="62" ry="10" fill="#000" opacity="0.18"/>
     <g class="illu-char">
+      ${hairArt.back}
       ${cape}
       <!-- 다리 -->
       <rect x="124" y="262" width="22" height="40" rx="8" fill="${pants}" stroke="#2a1e2e" stroke-width="3"/>
@@ -128,10 +195,9 @@ export function illustrationSvg({ kind = 'body', color = '#3aa67a', hair = '#5b3
       <path d="M186 214 Q208 232 206 252" stroke="${body}" stroke-width="18" fill="none" stroke-linecap="round"/>
       <circle cx="94" cy="256" r="11" fill="${skin}" stroke="#2a1e2e" stroke-width="3"/>
       <circle cx="206" cy="256" r="11" fill="${skin}" stroke="#2a1e2e" stroke-width="3"/>
-      <!-- 뒷머리 + 얼굴 -->
-      <ellipse cx="150" cy="134" rx="72" ry="68" fill="${hair}" stroke="#2a1e2e" stroke-width="3"/>
+      <!-- 얼굴 + 앞머리 -->
       <circle cx="150" cy="146" r="60" fill="${skin}" stroke="#2a1e2e" stroke-width="3"/>
-      <path d="M88 140 Q90 74 150 72 Q210 74 212 140 Q196 112 172 114 Q162 98 150 114 Q136 100 126 116 Q104 112 88 140 Z" fill="${hair}" stroke="#2a1e2e" stroke-width="3"/>
+      ${hairArt.front}
       <!-- 눈 -->
       <g class="eyes">
         <ellipse cx="126" cy="152" rx="9" ry="12" fill="#2a1e2e"/><ellipse cx="174" cy="152" rx="9" ry="12" fill="#2a1e2e"/>
