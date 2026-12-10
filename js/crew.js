@@ -26,17 +26,41 @@ export function repOf(s) {
 
 const CACHE_KEY = 'routine-quest-crew';
 
+export const MAX_CREWS = 3;
+
 export const crew = {
   status: 'idle', // idle | off(설정 전) | loading | ready | error
   error: '',
   me: null, // 내 user id
+  list: [], // 내가 들어간 크루들 [{ id, name, code }] (최대 3개)
+  currentId: null, // 지금 보고 있는 크루
+  links: [], // 누가 어느 크루에 있는지 [{ crew_id, user_id }]
+  people: [], // 내 크루들에 있는 모든 사람의 프로필
+  allGifts: [],
+  // 아래는 지금 보고 있는 크루 기준 (화면에서 씀)
   info: null, // { id, name, code }
   members: [],
-  stats: [], // 최근 7일
-  gifts: [], // 크루 최근 선물
-  inbox: [], // 아직 안 받은 내 선물
+  stats: [], // 최근 7일 (사람 기준)
+  gifts: [], // 이 크루 최근 선물
+  inbox: [], // 아직 안 받은 내 선물 (모든 크루)
   loadedAt: 0,
 };
+
+// 지금 보고 있는 크루에 맞춰 화면용 목록을 다시 만듦
+function applyCurrent() {
+  if (!crew.list.find((c) => c.id === crew.currentId)) crew.currentId = crew.list[0]?.id || null;
+  crew.info = crew.list.find((c) => c.id === crew.currentId) || null;
+  const ids = new Set(crew.links.filter((l) => l.crew_id === crew.currentId).map((l) => l.user_id));
+  crew.members = crew.people.filter((p) => ids.has(p.user_id));
+  crew.gifts = crew.allGifts.filter((g) => g.crew_id === crew.currentId);
+  crew.inbox = crew.allGifts.filter((g) => g.to_id === crew.me && !g.claimed_at);
+}
+
+export function selectCrew(id) {
+  crew.currentId = id;
+  applyCurrent();
+  cache();
+}
 
 let client = null;
 let readyPromise = null;
@@ -48,12 +72,16 @@ export const configured = () => !!(SUPABASE_URL && SUPABASE_KEY);
 // 화면이 바로 뜨도록 마지막으로 본 크루 정보를 기억
 try {
   const c = JSON.parse(localStorage.getItem(CACHE_KEY) || 'null');
-  if (c) Object.assign(crew, { info: c.info, members: c.members || [], stats: c.stats || [], gifts: c.gifts || [], me: c.me });
+  if (c?.list) {
+    Object.assign(crew, { list: c.list, currentId: c.currentId, links: c.links || [], people: c.people || [], stats: c.stats || [], allGifts: c.allGifts || [], me: c.me });
+    applyCurrent();
+  }
 } catch {}
 
 function cache() {
   try {
-    localStorage.setItem(CACHE_KEY, JSON.stringify({ info: crew.info, members: crew.members, stats: crew.stats, gifts: crew.gifts, me: crew.me }));
+    const { list, currentId, links, people, stats, allGifts, me } = crew;
+    localStorage.setItem(CACHE_KEY, JSON.stringify({ list, currentId, links, people, stats, allGifts, me }));
   } catch {}
 }
 
@@ -91,36 +119,43 @@ export function ready() {
   return readyPromise;
 }
 
-// 크루 정보·리더보드·선물함 새로 불러오기
+// 내 크루들 정보·리더보드·선물함 새로 불러오기
 export async function refresh() {
   if (!(await ready())) return false;
   crew.status = crew.info ? 'ready' : 'loading';
   try {
-    const { data: meRow, error: e1 } = await client.from('members').select('crew_id').eq('user_id', crew.me).maybeSingle();
+    // 보안 규칙 덕분에 내 크루들의 멤버 목록만 돌아옴
+    const { data: links, error: e1 } = await client.from('crew_members').select('crew_id,user_id,joined_at');
     if (e1) throw e1;
-    if (!meRow?.crew_id) {
-      Object.assign(crew, { info: null, members: [], stats: [], gifts: [], inbox: [], status: 'ready', error: '' });
+    const crewIds = [...new Set(links.filter((l) => l.user_id === crew.me).map((l) => l.crew_id))];
+    if (!crewIds.length) {
+      Object.assign(crew, { list: [], currentId: null, links: [], people: [], stats: [], allGifts: [], status: 'ready', error: '', loadedAt: Date.now() });
+      applyCurrent();
       cache();
       return true;
     }
+    const users = [...new Set(links.map((l) => l.user_id))];
     const since = G.addDays(G.dayKey(new Date()), -6);
     const [c, m, st, gf] = await Promise.all([
-      client.from('crews').select('id,name,code').eq('id', meRow.crew_id).single(),
-      client.from('members').select('user_id,nickname,avatar,level,updated_at').eq('crew_id', meRow.crew_id),
-      client.from('daily_stats').select('user_id,day,done,goal,achieved,streak,xp,focus_min,woke,updated_at').eq('crew_id', meRow.crew_id).gte('day', since),
-      client.from('gifts').select('id,from_id,to_id,kind,amount,message,created_at,claimed_at').eq('crew_id', meRow.crew_id).order('created_at', { ascending: false }).limit(40),
+      client.from('crews').select('id,name,code,created_at').in('id', crewIds),
+      client.from('members').select('user_id,nickname,avatar,level,updated_at').in('user_id', users),
+      client.from('daily_stats').select('user_id,day,done,goal,achieved,streak,xp,focus_min,woke,updated_at').in('user_id', users).gte('day', since),
+      client.from('gifts').select('id,crew_id,from_id,to_id,kind,amount,message,created_at,claimed_at').order('created_at', { ascending: false }).limit(80),
     ]);
     for (const r of [c, m, st, gf]) if (r.error) throw r.error;
+    // 들어간 순서대로
+    const joined = (id) => links.find((l) => l.crew_id === id && l.user_id === crew.me)?.joined_at || '';
     Object.assign(crew, {
-      info: c.data,
-      members: m.data,
+      list: c.data.sort((a, b) => joined(a.id).localeCompare(joined(b.id))),
+      links,
+      people: m.data,
       stats: st.data,
-      gifts: gf.data,
-      inbox: gf.data.filter((g) => g.to_id === crew.me && !g.claimed_at),
+      allGifts: gf.data,
       status: 'ready',
       error: '',
       loadedAt: Date.now(),
     });
+    applyCurrent();
     cache();
     return true;
   } catch (e) {
@@ -139,8 +174,9 @@ const profileOf = (s) => ({
 export async function createCrew(name, s) {
   if (!(await ready())) throw new Error(crew.error || '서버에 연결할 수 없어요');
   const p = profileOf(s);
-  const { error } = await client.rpc('create_crew', { crew_name: name, nick: p.nick, av: p.av, lv: p.lv });
+  const { data, error } = await client.rpc('create_crew', { crew_name: name, nick: p.nick, av: p.av, lv: p.lv });
   if (error) throw new Error(niceError(error));
+  crew.currentId = data.id;
   lastPushed = '';
   await refresh();
   await pushNow(s);
@@ -149,16 +185,17 @@ export async function createCrew(name, s) {
 export async function joinCrew(code, s) {
   if (!(await ready())) throw new Error(crew.error || '서버에 연결할 수 없어요');
   const p = profileOf(s);
-  const { error } = await client.rpc('join_crew', { invite: code, nick: p.nick, av: p.av, lv: p.lv });
+  const { data, error } = await client.rpc('join_crew', { invite: code, nick: p.nick, av: p.av, lv: p.lv });
   if (error) throw new Error(niceError(error));
+  crew.currentId = data.id;
   lastPushed = '';
   await refresh();
   await pushNow(s);
 }
 
-export async function leaveCrew() {
+export async function leaveCrew(id = crew.currentId) {
   if (!(await ready())) return;
-  const { error } = await client.rpc('leave_crew');
+  const { error } = await client.rpc('leave_crew', { target_crew: id });
   if (error) throw new Error(niceError(error));
   await refresh();
 }
@@ -180,9 +217,9 @@ function summary(s, key) {
 }
 
 async function pushNow(s) {
-  if (!crew.info || !client || !s?.onboarded) return;
+  if (!crew.list.length || !client || !s?.onboarded) return;
   const key = G.dayKey(new Date(), s.settings.dayStartHour);
-  const rows = [summary(s, G.addDays(key, -1)), summary(s, key)].map((r) => ({ ...r, user_id: crew.me, crew_id: crew.info.id, updated_at: new Date().toISOString() }));
+  const rows = [summary(s, G.addDays(key, -1)), summary(s, key)].map((r) => ({ ...r, user_id: crew.me, updated_at: new Date().toISOString() }));
   const prof = { nickname: s.player.name.slice(0, 12) || '모험가', avatar: repOf(s), level: repOf(s).level };
   const sig = JSON.stringify([rows.map((r) => ({ ...r, updated_at: 0 })), prof]);
   if (sig === lastPushed) return;
@@ -201,20 +238,20 @@ async function pushNow(s) {
     if (i >= 0) crew.stats[i] = r;
     else crew.stats.push(r);
   });
-  const me = crew.members.find((m) => m.user_id === crew.me);
+  const me = crew.people.find((m) => m.user_id === crew.me);
   if (me) Object.assign(me, prof);
   cache();
 }
 
 // 크루 정보를 새로 불러온 뒤 내 최신 모습·기록을 바로 올림
 export async function pushMine(s) {
-  if (!crew.info || !configured()) return;
+  if (!crew.list.length || !configured()) return;
   if (await ready()) await pushNow(s);
 }
 
 // 퀘스트를 할 때마다 부르면 잠깐 모아서 한 번에 올림
 export function queuePush(s) {
-  if (!crew.info || !configured()) return;
+  if (!crew.list.length || !configured()) return;
   clearTimeout(pushTimer);
   pushTimer = setTimeout(() => ready().then((ok) => ok && pushNow(s)).catch(() => {}), 1500);
 }
@@ -223,9 +260,10 @@ export function queuePush(s) {
 
 export async function sendGift(toId, kind, amount = 0, message = '') {
   if (!(await ready())) throw new Error(crew.error || '서버에 연결할 수 없어요');
-  const { data, error } = await client.rpc('send_gift', { target: toId, gift_kind: kind, gift_amount: amount, msg: message || null });
+  const { data, error } = await client.rpc('send_gift', { target: toId, gift_kind: kind, gift_amount: amount, msg: message || null, in_crew: crew.currentId });
   if (error) throw new Error(niceError(error));
-  crew.gifts.unshift(data);
+  crew.allGifts.unshift(data);
+  applyCurrent();
   cache();
   return data;
 }
@@ -236,12 +274,12 @@ export async function claimAll() {
   const { data, error } = await client.rpc('claim_gifts');
   if (error) throw new Error(niceError(error));
   const ids = new Set(data.map((g) => g.id));
-  crew.gifts.forEach((g) => {
+  crew.allGifts.forEach((g) => {
     if (ids.has(g.id)) g.claimed_at = new Date().toISOString();
   });
-  crew.inbox = [];
+  applyCurrent();
   cache();
   return data;
 }
 
-export const nameOf = (id) => crew.members.find((m) => m.user_id === id)?.nickname || '친구';
+export const nameOf = (id) => crew.people.find((m) => m.user_id === id)?.nickname || '친구';

@@ -890,6 +890,26 @@ const ago = (iso) => {
   return `${Math.round(min / 1440)}일 전`;
 };
 
+// 크루 들어가기 / 만들기 칸
+function crewForms() {
+  return `
+    <section class="panel">
+      <h3>🔑 초대 코드로 들어가기</h3>
+      <form data-form="crew-join" class="row">
+        <input name="code" maxlength="6" placeholder="예: 3FA9C2" autocomplete="off" style="text-transform:uppercase;flex:1" required />
+        <button class="btn primary" type="submit">들어가기</button>
+      </form>
+    </section>
+    <section class="panel">
+      <h3>✨ 새 크루 만들기</h3>
+      <form data-form="crew-create" class="row">
+        <input name="name" maxlength="20" placeholder="예: 박사과정 생존단" autocomplete="off" style="flex:1" required />
+        <button class="btn" type="submit">만들기</button>
+      </form>
+      <p class="small muted">만들면 초대 코드가 생겨요. 친구에게 앱 링크와 코드를 보내주세요. 크루는 최대 ${C.MAX_CREWS}개까지 들어갈 수 있어요.</p>
+    </section>`;
+}
+
 function crewView(s) {
   const c = C.crew;
   if (!C.configured()) {
@@ -904,21 +924,7 @@ function crewView(s) {
       <p class="small">친구들과 <b>오늘 달성치</b>를 함께 보고, 서로 👏응원 · 🪙코인 · 🧪회복약을 보낼 수 있어요.<br/>
       <span class="muted">공유되는 건 닉네임·레벨·꾸민 모습·하루 요약(완료 수, 연속 일수)뿐이에요. 퀘스트 내용과 시간 기록은 올라가지 않아요.</span></p>
     </section>
-    <section class="panel">
-      <h3>🔑 초대 코드로 들어가기</h3>
-      <form data-form="crew-join" class="row">
-        <input name="code" maxlength="6" placeholder="예: 3FA9C2" autocomplete="off" style="text-transform:uppercase;flex:1" required />
-        <button class="btn primary" type="submit">들어가기</button>
-      </form>
-    </section>
-    <section class="panel">
-      <h3>✨ 새 크루 만들기</h3>
-      <form data-form="crew-create" class="row">
-        <input name="name" maxlength="20" placeholder="예: 박사과정 생존단" autocomplete="off" style="flex:1" required />
-        <button class="btn" type="submit">만들기</button>
-      </form>
-      <p class="small muted">만들면 초대 코드가 생겨요. 친구에게 앱 링크와 코드를 보내주세요.</p>
-    </section>`;
+    ${crewForms()}`;
   }
 
   const key = todayKey();
@@ -983,7 +989,14 @@ function crewView(s) {
     .map((g) => `<li>${GIFT_INFO[g.kind]?.emoji || '🎁'} ${esc(C.nameOf(g.from_id))} → ${esc(C.nameOf(g.to_id))}${g.kind === 'coin' ? ` ${g.amount}G` : ''}${g.message ? ` “${esc(g.message)}”` : ''} <span class="muted">${ago(g.created_at)}</span></li>`)
     .join('');
 
-  return `${err}${inbox}
+  const canAdd = c.list.length < C.MAX_CREWS;
+  const switcher = `<section class="panel slim crew-switch"><div class="chips">
+    ${c.list.map((x) => `<button class="chip ${x.id === c.currentId && !ui.crewAdd ? 'on' : ''}" data-act="crew-switch" data-id="${x.id}">🏆 ${esc(x.name)}</button>`).join('')}
+    ${canAdd ? `<button class="chip ${ui.crewAdd ? 'on' : ''}" data-act="crew-add">＋ 크루 추가 (${c.list.length}/${C.MAX_CREWS})</button>` : `<span class="small muted">크루 ${C.MAX_CREWS}/${C.MAX_CREWS}</span>`}
+  </div></section>`;
+  if (ui.crewAdd && canAdd) return `${err}${inbox}${switcher}${crewForms()}`;
+
+  return `${err}${inbox}${switcher}
   <section class="panel">
     <div class="crew-head">
       <h2>🏆 ${esc(c.info.name)}</h2>
@@ -998,7 +1011,7 @@ function crewView(s) {
   </section>
   ${feed ? `<section class="panel"><h3>💌 최근 응원·선물</h3><ul class="log">${feed}</ul></section>` : ''}
   <section class="panel slim small muted">👏 응원은 경험치 +5 · 🪙 코인(20G)은 같은 친구에게 하루 1번 · 내 골드는 줄지 않아요 · 🧪 회복약(피로 -20)은 같은 친구에게 하루 1개
-    <button class="chip" data-act="crew-leave">크루 나가기</button></section>`;
+    <button class="chip" data-act="crew-leave">이 크루 나가기</button></section>`;
 }
 
 // 받은 선물을 내 게임에 반영
@@ -1528,6 +1541,15 @@ document.addEventListener('click', (e) => {
       else navigator.clipboard?.writeText(text).then(() => toast('초대 문구를 복사했어요', 'good'), () => toast(`초대 코드: ${C.crew.info.code}`));
       break;
     }
+    case 'crew-switch':
+      ui.crewAdd = false;
+      C.selectCrew(id);
+      render();
+      break;
+    case 'crew-add':
+      ui.crewAdd = !ui.crewAdd;
+      render();
+      break;
     case 'crew-leave':
       if (!confirm(`'${C.crew.info.name}' 크루에서 나갈까요? 내 게임 기록은 그대로 남아요.`)) return;
       C.leaveCrew().then(render, (e) => toast(e.message, 'warn'));
@@ -1860,7 +1882,8 @@ document.addEventListener('submit', (e) => {
     const job = kind === 'crew-create' ? C.createCrew(String(fd.get('name')).trim(), store.get()) : C.joinCrew(String(fd.get('code')).trim(), store.get());
     job.then(
       () => {
-        toast(kind === 'crew-create' ? `🏆 크루를 만들었어요! 초대 코드 ${C.crew.info.code}` : `🏆 '${C.crew.info.name}' 크루에 들어왔어요!`, 'good');
+        ui.crewAdd = false;
+        toast(kind === 'crew-create' ? `🏆 크루를 만들었어요! 초대 코드 ${C.crew.info?.code}` : `🏆 '${C.crew.info?.name}' 크루에 들어왔어요!`, 'good');
         render();
       },
       (e) => {
