@@ -206,6 +206,12 @@ async function pushNow(s) {
   cache();
 }
 
+// 크루 정보를 새로 불러온 뒤 내 최신 모습·기록을 바로 올림
+export async function pushMine(s) {
+  if (!crew.info || !configured()) return;
+  if (await ready()) await pushNow(s);
+}
+
 // 퀘스트를 할 때마다 부르면 잠깐 모아서 한 번에 올림
 export function queuePush(s) {
   if (!crew.info || !configured()) return;

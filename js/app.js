@@ -1024,7 +1024,10 @@ function refreshCrew(force = false) {
   if (!force && Date.now() - C.crew.loadedAt < 20000) return;
   crewRefreshing = true;
   const before = C.crew.inbox.length;
-  C.refresh().then(() => {
+  C.refresh()
+    .then(() => C.pushMine(store.get()))
+    .catch(() => {})
+    .then(() => {
     crewRefreshing = false;
     if (C.crew.inbox.length > before) toast(`🎁 ${C.nameOf(C.crew.inbox[0].from_id)}님이 선물을 보냈어요! 크루 탭에서 받아보세요`, 'good');
     // 크루 탭을 보고 있거나 선물 수가 바뀌었을 때만 다시 그림 (입력 중인 글이 지워지지 않게)
