@@ -1751,7 +1751,7 @@ document.addEventListener('click', (e) => {
       break;
     }
     case 'undo':
-      if (!confirm('완료를 취소할까요? 받은 XP·골드가 회수돼요.')) return;
+      if (!confirm('완료를 취소할까요? 받은 경험치·골드가 회수되고, 이 퀘스트로 레벨이 올랐다면 레벨도 내려가요.')) return;
       store.update((st) => G.undoQuest(st, id, key));
       break;
     case 'start-focus': {

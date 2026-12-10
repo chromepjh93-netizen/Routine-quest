@@ -56,6 +56,16 @@ export function xpToNext(level) {
 }
 
 // 경험치를 더하고 레벨업 횟수를 돌려줌
+// addXp의 반대: 경험치를 빼고, 모자라면 레벨을 내림 (Lv.1 아래로는 안 내려감)
+export function removeXp(target, amount) {
+  target.xp -= amount;
+  while (target.xp < 0 && target.level > 1) {
+    target.level -= 1;
+    target.xp += xpToNext(target.level);
+  }
+  target.xp = Math.max(0, target.xp);
+}
+
 export function addXp(target, amount) {
   target.xp += amount;
   let ups = 0;
@@ -294,10 +304,12 @@ export function undoQuest(state, questId, key) {
   const rec = day.completed[idx];
   const q = state.quests.find((x) => x.id === questId);
   state.player.gold = Math.max(0, state.player.gold - rec.gold);
-  // 경험치는 레벨을 내리지 않는 선에서만 되돌림
+  // 경험치를 되돌리고, 그 퀘스트로 레벨이 올랐다면 레벨도 내림
   const ch = rec.charId ? state.characters.find((c) => c.id === rec.charId) : null;
-  const target = ch || state.player;
-  target.xp = Math.max(0, target.xp - rec.xp);
+  if (ch) {
+    removeXp(ch, rec.xp);
+    removeXp(state.player, Math.round(rec.xp * 0.25)); // 캐릭터 퀘스트로 본체가 받은 보너스
+  } else removeXp(state.player, rec.xp);
   if (q) {
     state.player.fatigue = Math.max(0, Math.min(100, state.player.fatigue - fatigueDelta(q)));
     if (q.type === 'focus') day.focusMin = Math.max(0, day.focusMin - (q.minutes || 0));
