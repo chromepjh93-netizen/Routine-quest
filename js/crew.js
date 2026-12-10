@@ -5,6 +5,23 @@
 import { SUPABASE_URL, SUPABASE_KEY } from './config.js';
 import * as G from './game.js';
 import { withHair } from './skins.js';
+import { CLASSES } from './data.js';
+
+// 크루에 보여줄 대표 캐릭터: 파티에서 레벨이 가장 높은 캐릭터 (없으면 본체)
+export function repOf(s) {
+  const top = [...(s.characters || [])].sort((a, b) => b.level - a.level || (b.xp || 0) - (a.xp || 0))[0];
+  if (!top) return { kind: 'body', equip: withHair(s.player.equip, s.player.gender), level: s.player.level };
+  const cls = CLASSES[top.classId] || CLASSES.custom;
+  return {
+    kind: top.classId,
+    color: top.color || cls.color,
+    hair: cls.hair,
+    name: top.name,
+    emoji: top.emoji,
+    equip: withHair(top.equip, s.player.gender),
+    level: top.level,
+  };
+}
 
 const CACHE_KEY = 'routine-quest-crew';
 
@@ -114,8 +131,8 @@ export async function refresh() {
 
 const profileOf = (s) => ({
   nick: s.player.name,
-  av: { equip: s.player.equip || {}, level: s.player.level },
-  lv: s.player.level,
+  av: repOf(s),
+  lv: repOf(s).level,
 });
 
 export async function createCrew(name, s) {
@@ -165,7 +182,7 @@ async function pushNow(s) {
   if (!crew.info || !client || !s?.onboarded) return;
   const key = G.dayKey(new Date(), s.settings.dayStartHour);
   const rows = [summary(s, G.addDays(key, -1)), summary(s, key)].map((r) => ({ ...r, user_id: crew.me, crew_id: crew.info.id, updated_at: new Date().toISOString() }));
-  const prof = { nickname: s.player.name.slice(0, 12) || '모험가', avatar: { equip: withHair(s.player.equip, s.player.gender), level: s.player.level }, level: s.player.level };
+  const prof = { nickname: s.player.name.slice(0, 12) || '모험가', avatar: repOf(s), level: repOf(s).level };
   const sig = JSON.stringify([rows.map((r) => ({ ...r, updated_at: 0 })), prof]);
   if (sig === lastPushed) return;
   const [a, b] = await Promise.all([

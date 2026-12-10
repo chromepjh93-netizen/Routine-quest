@@ -111,6 +111,7 @@ function header(s) {
   const f = G.fatigueLabel(p.fatigue);
   return `
   <header class="hud">
+    <div class="hud-scene">${sceneSvg(s.world?.current || 'village', 480, 120, 'hud')}</div>
     <div class="hud-avatar">${tapSprite('body', bodySprite(p, 48))}</div>
     <div class="hud-main">
       <div class="hud-row">
@@ -868,8 +869,17 @@ const GIFT_INFO = {
 };
 
 function avatarOf(m, size = 40) {
+  // 대표 캐릭터(파티 최고 레벨) 모습. 예전 버전은 본체 모습만 있음
   const av = m.avatar || {};
-  return spriteSvg({ kind: 'body', color: '#3aa67a', hair: '#4a3328', stage: G.stageOf(av.level || m.level || 1), size, equip: withHair(av.equip) });
+  const cls = CLASSES[av.kind];
+  return spriteSvg({
+    kind: cls ? av.kind : 'body',
+    color: av.color || (cls ? cls.color : '#3aa67a'),
+    hair: av.hair || (cls ? cls.hair : '#4a3328'),
+    stage: G.stageOf(av.level || m.level || 1),
+    size,
+    equip: withHair(av.equip),
+  });
 }
 
 const ago = (iso) => {
@@ -942,7 +952,7 @@ function crewView(s) {
         <span class="rank">${medal[i] || i + 1}</span>
         <span class="crew-av">${avatarOf(r.m)}</span>
         <div class="crew-main">
-          <div><b>${esc(r.m.nickname)}</b>${isMe ? ' <span class="tag">나</span>' : ''} <span class="lv">Lv.${r.m.level}</span> <span class="streak">🔥${r.streak}</span></div>
+          <div><b>${esc(r.m.nickname)}</b>${isMe ? ' <span class="tag">나</span>' : ''} ${r.m.avatar?.name ? `<span class="small muted">${esc(r.m.avatar.emoji || '')} ${esc(r.m.avatar.name)}</span> ` : ''}<span class="lv">Lv.${r.m.level}</span> <span class="streak">🔥${r.streak}</span></div>
           ${main}
         </div>
         ${
