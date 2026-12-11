@@ -240,6 +240,15 @@ function refreshOnboardLooks() {
 }
 
 // 성별을 아직 안 고른 기존 사용자용 안내
+// 백업을 다른 브라우저에서 불러가서, 이 브라우저는 더 이상 크루에 없을 때
+function movedBanner() {
+  if (!C.crew.moved) return '';
+  return `<section class="panel warn-banner">
+    <p>📦 이 브라우저의 기록은 <b>다른 브라우저로 옮겨졌어요.</b><br/><span class="small">크루 자리도 그쪽으로 넘어갔어요. 여기서 계속 쓰면 기록이 따로 놀게 돼요.</span></p>
+    <button class="btn danger" data-act="moved-wipe">이 브라우저 기록 지우기</button>
+  </section>`;
+}
+
 function genderAsk(s) {
   if (s.player.gender) return '';
   return `<section class="panel slim center gender-ask">
@@ -349,7 +358,7 @@ function today(s) {
         </section>`
     : '';
 
-  return `${genderAsk(s)}${wakeCard}${questGroups}${sleepCard}`;
+  return `${movedBanner()}${genderAsk(s)}${wakeCard}${questGroups}${sleepCard}`;
 }
 
 // ---------- 파티 ----------
@@ -992,6 +1001,7 @@ function crewView(s) {
   if (!C.configured()) {
     return `<section class="panel"><h2>🏆 크루</h2><p>친구들과 오늘 달성치를 보고 응원·선물을 주고받는 곳이에요.</p><p class="small muted">아직 서버가 연결되지 않았어요. (js/config.js)</p></section>`;
   }
+  if (c.moved) return movedBanner();
   const err = c.status === 'error' ? `<section class="panel slim warn-banner small">⚠️ ${esc(c.error)} <button class="chip" data-act="crew-refresh">다시 시도</button></section>` : '';
   if (!c.info) {
     if (c.status === 'loading' || c.status === 'idle') return `${err}<section class="panel"><h2>🏆 크루</h2><p class="muted">불러오는 중…</p></section>`;
@@ -1114,14 +1124,20 @@ function refreshCrew(force = false) {
   if (!force && Date.now() - C.crew.loadedAt < 20000) return;
   crewRefreshing = true;
   const before = C.crew.inbox.length;
-  C.refresh()
+  const wasMoved = C.crew.moved;
+  C.syncIdentity(store.get(), (k) => store.update((st) => { st.crewKey = k; }))
+    .catch(() => false)
+    .then((adopted) => {
+      if (adopted) toast('🔗 예전 브라우저의 크루 자리를 이어받았어요', 'good');
+      return C.refresh();
+    })
     .then(() => C.pushMine(store.get()))
     .catch(() => {})
     .then(() => {
     crewRefreshing = false;
     if (C.crew.inbox.length > before) toast(`🎁 ${C.nameOf(C.crew.inbox[0].from_id)}님이 선물을 보냈어요! 크루 탭에서 받아보세요`, 'good');
     // 크루 탭을 보고 있거나 선물 수가 바뀌었을 때만 다시 그림 (입력 중인 글이 지워지지 않게)
-    if (store.get().onboarded && (view === 'crew' || C.crew.inbox.length !== before)) render();
+    if (store.get().onboarded && (view === 'crew' || C.crew.inbox.length !== before || C.crew.moved !== wasMoved)) render();
   });
 }
 
@@ -1930,6 +1946,12 @@ document.addEventListener('click', (e) => {
       downloadBackup(json, name);
       break;
     }
+    case 'moved-wipe':
+      if (!confirm('이 브라우저에 남은 기록을 지울까요? (옮겨간 브라우저의 기록은 그대로예요)')) return;
+      store.reset();
+      ['routine-quest-crew', 'routine-quest-auth'].forEach((k) => localStorage.removeItem(k));
+      location.reload();
+      break;
     case 'copy-backup': {
       const code = store.exportJson(true);
       const done = () => toast('📋 백업 코드를 복사했어요. 새 브라우저에서 붙여넣기 하세요', 'good');
@@ -1979,6 +2001,7 @@ function importBackup(txt) {
     view = 'today';
     render();
     toast('✅ 백업을 불러왔어요', 'good');
+    refreshCrew(true); // 크루 자리 이어받기
   } catch (err) {
     toast(`불러오기 실패: ${err.message}`, 'warn');
   }

@@ -45,6 +45,7 @@ export const crew = {
   gifts: [], // 이 크루 최근 선물
   inbox: [], // 아직 안 받은 내 선물 (모든 크루)
   loadedAt: 0,
+  moved: false, // 이 브라우저의 크루 자리가 다른 브라우저로 옮겨졌는지
 };
 
 // 지금 보고 있는 크루에 맞춰 화면용 목록을 다시 만듦
@@ -118,6 +119,37 @@ export function ready() {
     return false;
   });
   return readyPromise;
+}
+
+// ---------- 브라우저 옮기기 ----------
+// 각 브라우저는 비밀 열쇠를 만들어 기록(state.crewKey)에 넣고, 서버엔 해시만 등록해 둠.
+// 백업을 다른 브라우저에서 불러오면 그 열쇠로 예전 크루 자리를 이어받고, 예전 브라우저는 '옮겨짐' 상태가 됨.
+
+async function sha256hex(text) {
+  const buf = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text));
+  return [...new Uint8Array(buf)].map((b) => b.toString(16).padStart(2, '0')).join('');
+}
+const randomHex = () => [...crypto.getRandomValues(new Uint8Array(24))].map((b) => b.toString(16).padStart(2, '0')).join('');
+
+// save(key)로 새 열쇠를 기록에 저장. 예전 계정을 이어받았으면 true
+export async function syncIdentity(s, save) {
+  if (!s?.onboarded || !(await ready())) return false;
+  const k = s.crewKey;
+  let adopted = false;
+  if (k?.uid && k.secret && k.uid !== crew.me) {
+    const { error } = await client.rpc('adopt_account', { old_id: k.uid, secret: k.secret });
+    // 서버 준비 전·인터넷 문제면 다음에 다시 시도 (열쇠를 그대로 둠)
+    if (error && !/bad transfer key/i.test(error.message)) return false;
+    adopted = !error;
+  }
+  if (!k || k.uid !== crew.me || !k.registered) {
+    const secret = k?.uid === crew.me && k.secret ? k.secret : randomHex();
+    const { error } = await client.rpc('set_transfer_key', { key_hash: await sha256hex(secret) });
+    save({ uid: crew.me, secret, registered: !error });
+  }
+  const { data } = await client.rpc('transfer_moved');
+  crew.moved = data === true;
+  return adopted;
 }
 
 // 내 크루들 정보·리더보드·선물함 새로 불러오기
