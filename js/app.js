@@ -304,12 +304,32 @@ function timeInGameDay(v, key, dayStartHour) {
   return d;
 }
 
+// 체크인 후: 어제 회고에서 정한 첫 할 일
+function promiseCard(day, promise) {
+  if (!promise || !day?.wakeAt) return '';
+  const p = day.promise;
+  if (p) {
+    return `<section class="panel slim promise-card done">
+      <div>✅ <b>아침 약속 지킴!</b> <span class="small muted">${esc(promise)}</span></div>
+      <div class="small muted">+${p.xp} XP · +${p.gold}G${p.fast ? ' ⏰보너스' : ''} <button class="chip tiny" data-act="promise-undo">취소</button></div>
+    </section>`;
+  }
+  const left = Math.ceil((day.wakeAt + G.PROMISE_FAST_MIN * 60000 - Date.now()) / 60000);
+  return `<section class="panel promise-card">
+    <div class="small muted">📝 어제의 나와 한 약속</div>
+    <p class="promise-text">${esc(promise)}</p>
+    <button class="btn primary" data-act="promise-done">✅ 했어요</button>
+    <span class="small muted">${left > 0 ? `⏰ ${left}분 안에 하면 +15 XP · +10G` : '+10 XP · +5G'}</span>
+  </section>`;
+}
+
 function today(s) {
   const key = todayKey();
   const day = s.days[key];
   const t = G.sleepTargets(s, key);
   const goal = G.dayGoal(day);
   const doneN = day?.completed.length || 0;
+  const promise = G.promiseOf(s, key);
 
   const wakeCard = !day?.wakeAt
     ? `<section class="panel wake">
@@ -319,6 +339,7 @@ function today(s) {
           <input type="time" id="wake-time" value="${hhmm(new Date())}" />
         </label>
         <p class="small muted">일어나자마자 앱을 못 열었다면 <b>실제로 일어난 시간</b>으로 바꿔주세요. 목표 보너스·수면 시간·"기상 후 ○시간 안" 미션이 이 시간 기준으로 계산돼요.</p>
+        ${promise ? `<div class="promise-note">📝 <b>어제의 나와 한 약속</b><br/>${esc(promise)}<br/><span class="small muted">체크인하고 ${G.PROMISE_FAST_MIN}분 안에 하면 보너스!</span></div>` : ''}
         <p class="small">지금 컨디션은 어때요? 체크인하면 하루가 시작돼요.</p>
         <div class="moods">${MOODS.map((m) => `<button class="mood" data-act="wake" data-mood="${m.id}">${m.emoji}<small>${m.label}</small></button>`).join('')}</div>
         <p class="small muted">😩 최악을 고르면 <b>최소 모드</b>: 퀘스트 3개만 해도 연속 기록이 유지돼요.</p>
@@ -327,7 +348,7 @@ function today(s) {
         <div>☀️ 기상 ${G.fmtClock(day.wakeAt)} <span class="muted">/ 목표 ${G.fmtMin(t.wake)}</span> ${MOODS.find((m) => m.id === day.mood)?.emoji || ''}</div>
         <div class="progress-line">오늘 달성 <b>${doneN}/${goal}</b>${day.mood === 'low' ? ' <span class="tag">최소 모드</span>' : ''} ${G.dayAchieved(day) ? '<span class="tag good">달성!</span>' : ''}</div>
         ${bar(doneN, goal, 'goal')}
-      </section>`;
+      </section>${promiseCard(day, promise)}`;
 
   const groups = [
     { id: null, name: `${s.player.name} (생활·휴식)`, sprite: tapSprite('body', bodySprite(s.player, 32)), level: s.player.level },
@@ -667,6 +688,7 @@ function review(s) {
       <button class="btn primary big" type="submit">${r ? '회고 수정' : '회고 완료 (+15 XP, +10G)'}</button>
     </form>
   </section>
+  ${reviewArchive(s, key)}
   <section class="panel">
     <h3>최근 7일 집중 시간</h3>
     <div class="chart">${chart}</div>
@@ -674,6 +696,41 @@ function review(s) {
   <section class="panel">
     <h3>최근 수면 기록</h3>
     ${sleepRows ? `<table class="sleep-table"><tr><th>날짜</th><th>기상</th><th>취침</th></tr>${sleepRows}</table>` : '<p class="muted small">기상·취침 체크인을 하면 여기에 쌓여요.</p>'}
+  </section>`;
+}
+
+// 지난 회고 모아보기 (한 달씩)
+function reviewArchive(s, key) {
+  const month = ui.reviewMonth || key.slice(0, 7);
+  const [y, m] = month.split('-').map(Number);
+  const days = Object.keys(s.days)
+    .filter((k) => k.startsWith(month) && s.days[k]?.review)
+    .sort()
+    .reverse();
+  const hasOlder = Object.keys(s.days).some((k) => k.slice(0, 7) < month && s.days[k]?.review);
+  const isNow = month >= key.slice(0, 7);
+  const avg = days.length ? days.reduce((a, k) => a + Number(s.days[k].review.rating || 0), 0) / days.length : 0;
+  const stars = (n) => '★'.repeat(n) + '☆'.repeat(5 - n);
+  const cards = days
+    .map((k) => {
+      const d = s.days[k];
+      const r = d.review;
+      return `<article class="review-card">
+        <div class="review-head"><b>${Number(k.slice(5, 7))}월 ${Number(k.slice(8))}일 (${G.weekdayName(k)})</b><span class="review-stars">${stars(Number(r.rating) || 0)}</span></div>
+        ${r.good ? `<p><span class="muted small">👍 잘한 것</span><br/>${esc(r.good)}</p>` : ''}
+        ${r.tomorrow ? `<p><span class="muted small">📝 내일 먼저 할 것</span><br/>${esc(r.tomorrow)}</p>` : ''}
+        <div class="small muted">완료 ${d.completed?.length || 0}개 · 집중 ${d.focusMin || 0}분${d.promise?.doneAt ? ' · ✅ 아침 약속 지킴' : ''}</div>
+      </article>`;
+    })
+    .join('');
+  return `<section class="panel">
+    <h3>📖 지난 회고 모아보기</h3>
+    <div class="month-nav">
+      <button class="chip" data-act="review-month" data-dir="-1" ${hasOlder ? '' : 'disabled'}>◀</button>
+      <b>${y}년 ${m}월</b>
+      <button class="chip" data-act="review-month" data-dir="1" ${isNow ? 'disabled' : ''}>▶</button>
+    </div>
+    ${days.length ? `<p class="small center">회고 쓴 날 <b>${days.length}일</b> · 평균 별점 <b>${avg.toFixed(1)}</b></p>${cards}` : '<p class="muted small center">이 달에 쓴 회고가 없어요.</p>'}
   </section>`;
 }
 
@@ -996,6 +1053,40 @@ function crewForms() {
     </section>`;
 }
 
+// 크루장에게만 보이는 크루원 관리
+function leaderPanel(c) {
+  if (!C.amLeader()) return '';
+  const others = c.members.filter((m) => m.user_id !== c.me);
+  const bans = c.bans.filter((b) => b.crew_id === c.currentId);
+  return `<section class="panel">
+    <details class="leader-panel">
+      <summary><b>👑 크루원 관리</b> <span class="small muted">(크루장만 보여요)</span></summary>
+      ${
+        others.length
+          ? `<ul class="edit-list">${others
+              .map(
+                (m) => `<li><span>${esc(m.nickname)} <span class="lv">Lv.${m.level}</span></span>
+            <span class="row-btns">
+              <button class="chip" data-act="crew-pass" data-id="${m.user_id}">👑 넘기기</button>
+              <button class="chip danger" data-act="crew-kick" data-id="${m.user_id}">내보내기</button>
+            </span></li>`
+              )
+              .join('')}</ul>`
+          : '<p class="small muted">아직 다른 크루원이 없어요.</p>'
+      }
+      ${
+        bans.length
+          ? `<p class="small"><b>🚫 내보낸 사람</b> <span class="muted">(초대 코드로 다시 못 들어와요)</span></p>
+        <ul class="edit-list">${bans
+          .map((b) => `<li><span>${esc(b.nickname || '이름 없음')} <span class="small muted">${ago(b.banned_at)}</span></span><button class="chip" data-act="crew-unban" data-id="${b.user_id}">차단 풀기</button></li>`)
+          .join('')}</ul>`
+          : ''
+      }
+      <p class="small muted">크루장이 크루를 나가면 가장 오래된 크루원이 크루장이 돼요.</p>
+    </details>
+  </section>`;
+}
+
 function crewView(s) {
   const c = C.crew;
   if (!C.configured()) {
@@ -1045,7 +1136,7 @@ function crewView(s) {
         <span class="rank">${medal[i] || i + 1}</span>
         <span class="crew-av">${avatarOf(r.m)}</span>
         <div class="crew-main">
-          <div><b>${esc(r.m.nickname)}</b>${isMe ? ' <span class="tag">나</span>' : ''} ${r.m.avatar?.name ? `<span class="small muted">${esc(r.m.avatar.emoji || '')} ${esc(r.m.avatar.name)}</span> ` : ''}<span class="lv">Lv.${r.m.level}</span> <span class="streak">🔥${r.streak}</span></div>
+          <div>${r.m.user_id === c.info.created_by ? '👑 ' : ''}<b>${esc(r.m.nickname)}</b>${isMe ? ' <span class="tag">나</span>' : ''} ${r.m.avatar?.name ? `<span class="small muted">${esc(r.m.avatar.emoji || '')} ${esc(r.m.avatar.name)}</span> ` : ''}<span class="lv">Lv.${r.m.level}</span> <span class="streak">🔥${r.streak}</span></div>
           ${main}
         </div>
         ${
@@ -1096,6 +1187,7 @@ function crewView(s) {
     <ul class="crew-board">${board}</ul>
     <p class="small muted center">${c.loadedAt ? `${ago(new Date(c.loadedAt).toISOString())} 업데이트` : ''} <button class="chip" data-act="crew-refresh">🔄 새로고침</button></p>
   </section>
+  ${leaderPanel(c)}
   ${feed ? `<section class="panel"><h3>💌 최근 응원·선물</h3><ul class="log">${feed}</ul></section>` : ''}
   <section class="panel slim small muted">👏 응원은 경험치 +5 · 🪙 코인(20G)은 같은 친구에게 하루 1번 · 내 골드는 줄지 않아요 · 🧪 회복약(피로 -20)은 같은 친구에게 하루 1개
     <button class="chip" data-act="crew-leave">이 크루 나가기</button></section>`;
@@ -1886,6 +1978,49 @@ document.addEventListener('click', (e) => {
       ui.editingQuest = null;
       render();
       break;
+    case 'crew-kick':
+    case 'crew-unban':
+    case 'crew-pass': {
+      const name = act === 'crew-unban' ? C.crew.bans.find((b) => b.user_id === id)?.nickname : C.nameOf(id);
+      const ask = {
+        'crew-kick': `${name}님을 크루에서 내보낼까요? 내보내면 초대 코드로 다시 들어올 수 없어요. (차단 풀기로 되돌릴 수 있어요)`,
+        'crew-unban': `${name}님의 차단을 풀까요? 초대 코드로 다시 들어올 수 있게 돼요.`,
+        'crew-pass': `${name}님에게 크루장을 넘길까요? 넘기면 나는 크루원 관리를 할 수 없어요.`,
+      }[act];
+      if (!confirm(ask)) return;
+      const fn = { 'crew-kick': C.kickMember, 'crew-unban': C.unbanMember, 'crew-pass': C.passLeader }[act];
+      fn(id)
+        .then(() => {
+          toast({ 'crew-kick': `${name}님을 내보냈어요`, 'crew-unban': '차단을 풀었어요', 'crew-pass': `👑 ${name}님이 크루장이 됐어요` }[act], 'good');
+          render();
+        })
+        .catch((e) => toast(e.message, 'warn'));
+      break;
+    }
+    case 'promise-done': {
+      let res;
+      store.update((st) => {
+        res = G.keepPromise(st, key);
+      });
+      if (res) {
+        toast(`📝 약속 지킴! +${res.xp} XP · +${res.gold}G${res.fast ? ' ⏰보너스' : ''}`, 'good');
+        if (res.tickets) setTimeout(() => toast(`🎟️ 미니게임 플레이권 +${res.tickets}!`, 'good'), 600);
+        if (res.ups) celebrate({ ups: res.ups, level: res.level }, store.get().player.name, () => bodySprite(store.get().player, 96));
+      }
+      break;
+    }
+    case 'promise-undo':
+      if (!confirm('아침 약속 완료를 취소할까요? 받은 경험치·골드가 회수돼요.')) return;
+      store.update((st) => G.undoPromise(st, key));
+      break;
+    case 'review-month': {
+      const cur = ui.reviewMonth || todayKey().slice(0, 7);
+      const [y, m] = cur.split('-').map(Number);
+      const d = new Date(y, m - 1 + Number(el.dataset.dir), 1);
+      ui.reviewMonth = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
+      render();
+      break;
+    }
     case 'del-quest':
       if (!confirm('이 퀘스트를 삭제할까요?')) return;
       store.update((st) => {

@@ -402,3 +402,39 @@ export function useTicket(state) {
   state.tickets.n -= 1;
   return true;
 }
+
+// ---------- 📝 어제의 약속 (어제 회고의 "내일 가장 먼저 할 것") ----------
+export const PROMISE_FAST_MIN = 60; // 기상 후 이 안에 하면 보너스
+
+export function promiseOf(state, key) {
+  const t = state.days[addDays(key, -1)]?.review?.tomorrow;
+  return t && String(t).trim() ? String(t).trim() : null;
+}
+
+export function keepPromise(state, key, now = new Date()) {
+  const day = ensureDay(state, key);
+  const text = promiseOf(state, key);
+  if (!text || !day.wakeAt || day.promise) return null;
+  const fast = now.getTime() - day.wakeAt <= PROMISE_FAST_MIN * 60000;
+  const xp = fast ? 15 : 10;
+  const gold = fast ? 10 : 5;
+  state.player.gold += gold;
+  const ups = addXp(state.player, xp);
+  day.promise = { doneAt: now.getTime(), xp, gold, fast };
+  // 퀘스트 1개로 쳐서 하루 목표에 들어감
+  day.completed.push({ questId: 'promise', at: now.getTime(), xp, gold, charId: null, minutes: 0, type: 'routine', title: `아침 약속: ${text}` });
+  logEvent(state, `📝 아침 약속 지킴 (+${xp} XP, +${gold}G)`);
+  const tickets = grantTickets(state, key);
+  return { xp, gold, fast, ups, tickets, level: state.player.level };
+}
+
+export function undoPromise(state, key) {
+  const day = state.days[key];
+  const p = day?.promise;
+  if (!p) return;
+  removeXp(state.player, p.xp);
+  state.player.gold = Math.max(0, state.player.gold - p.gold);
+  day.completed = day.completed.filter((c) => c.questId !== 'promise');
+  delete day.promise;
+  logEvent(state, '📝 아침 약속 완료 취소');
+}

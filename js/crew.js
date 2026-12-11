@@ -45,7 +45,8 @@ export const crew = {
   gifts: [], // 이 크루 최근 선물
   inbox: [], // 아직 안 받은 내 선물 (모든 크루)
   loadedAt: 0,
-  moved: false, // 이 브라우저의 크루 자리가 다른 브라우저로 옮겨졌는지
+  moved: false,
+  bans: [], // 내가 크루장인 크루에서 내보낸 사람들 // 이 브라우저의 크루 자리가 다른 브라우저로 옮겨졌는지
 };
 
 // 지금 보고 있는 크루에 맞춰 화면용 목록을 다시 만듦
@@ -170,12 +171,16 @@ export async function refresh() {
     const users = [...new Set(links.map((l) => l.user_id))];
     const since = G.addDays(G.dayKey(new Date()), -14); // 지난주 주간 보스까지 계산하려고 2주치
     const [c, m, st, gf, bc] = await Promise.all([
-      client.from('crews').select('id,name,code,created_at').in('id', crewIds),
+      client.from('crews').select('id,name,code,created_at,created_by').in('id', crewIds),
       client.from('members').select('user_id,nickname,avatar,level,updated_at').in('user_id', users),
       client.from('daily_stats').select('user_id,day,done,goal,achieved,streak,xp,focus_min,woke,updated_at').in('user_id', users).gte('day', since),
       client.from('gifts').select('id,crew_id,from_id,to_id,kind,amount,message,created_at,claimed_at').order('created_at', { ascending: false }).limit(80),
       client.from('boss_claims').select('crew_id,boss_key').order('claimed_at', { ascending: false }).limit(200),
-    ]);
+      client.from('crew_bans').select('crew_id,user_id,nickname,banned_at').order('banned_at', { ascending: false }),
+    ]).then((r) => {
+      crew.bans = r[5].error ? [] : r[5].data; // 크루장 서버 설정 전이면 비워둠 (크루장에게만 보임)
+      return r;
+    });
     for (const r of [c, m, st, gf]) if (r.error) throw r.error;
     // 들어간 순서대로
     const joined = (id) => links.find((l) => l.crew_id === id && l.user_id === crew.me)?.joined_at || '';
@@ -227,6 +232,21 @@ export async function joinCrew(code, s) {
   await refresh();
   await pushNow(s);
 }
+
+// ---------- 👑 크루장 ----------
+
+export const leaderOf = (crewInfo) => crewInfo?.created_by || null;
+export const amLeader = () => !!crew.info && crew.info.created_by === crew.me;
+
+async function leaderRpc(fn, target) {
+  if (!(await ready())) throw new Error(crew.error || '서버에 연결할 수 없어요');
+  const { error } = await client.rpc(fn, { target_crew: crew.currentId, target });
+  if (error) throw new Error(/function .* does not exist|Could not find the function/i.test(error.message) ? '서버 설정(leader.sql)이 아직 안 됐어요' : niceError(error));
+  await refresh();
+}
+export const kickMember = (target) => leaderRpc('kick_member', target);
+export const unbanMember = (target) => leaderRpc('unban_member', target);
+export const passLeader = (target) => leaderRpc('pass_leader', target);
 
 export async function leaveCrew(id = crew.currentId) {
   if (!(await ready())) return;

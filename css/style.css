@@ -1330,7 +1330,15 @@ input[type='color'] {
 .hud > *:not(.hud-scene) { position: relative; z-index: 1; }
 .hud-scene { position: absolute; inset: 0; opacity: 0.5; pointer-events: none; }
 .hud-scene .scene { width: 100%; height: 100%; display: block; }
-.hud-main { text-shadow: 0 1px 2px rgba(0, 0, 0, 0.85), 0 0 6px rgba(0, 0, 0, 0.6); }
+/* 글자 쪽에만 어두운 반투명 띠를 깔고, 번지는 그림자 대신 또렷한 1px 테두리 */
+.hud-main { background: rgba(18, 12, 26, 0.62); padding: 5px 8px 6px; color: #fffaf0; text-shadow: 1px 1px 0 #000; }
+.hud-main strong { font-size: 16px; }
+.hud-main .mini-label, .hud-main .hud-sub { font-family: var(--font); font-size: 12px; color: #f3ead8; }
+.hud-main .hud-sub.bad { color: #ff9b90; }
+.hud-main .hud-sub.warn { color: #ffd36a; }
+.hud-main .gold { color: #ffd23f; }
+.hud-main .streak { color: #ff9b90; }
+.hud-main .lv { text-shadow: none; }
 .crew-switch .chips { flex-wrap: wrap; }
 
 /* 크루 보스 */
@@ -1382,3 +1390,18 @@ body.arcade-open { overflow: hidden; }
 .edit-list li.editing { display: block; }
 .paste-backup { margin-top: 8px; text-align: left; }
 .paste-backup textarea { width: 100%; margin: 6px 0; font-size: 12px; }
+
+/* ---------- 회고 모아보기 ---------- */
+.month-nav { display: flex; justify-content: center; align-items: center; gap: 14px; margin: 6px 0; }
+.review-card { border: 2px solid var(--line); background: var(--bg); padding: 8px 10px; margin-top: 8px; }
+.review-card p { margin: 6px 0; white-space: pre-wrap; }
+.review-head { display: flex; justify-content: space-between; align-items: center; }
+.review-stars { color: var(--gold); letter-spacing: 1px; }
+
+/* ---------- 어제의 약속 ---------- */
+.promise-note { border: 2px dashed var(--primary); padding: 8px 10px; margin: 8px 0; background: rgba(255, 138, 61, 0.08); }
+.promise-card { border-color: var(--primary); }
+.promise-card .promise-text { font-size: 17px; margin: 4px 0 8px; white-space: pre-wrap; }
+.promise-card.done { border-color: var(--good); }
+.leader-panel summary { cursor: pointer; }
+.chip.danger { color: var(--bad); border-color: var(--bad); }
