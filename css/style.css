@@ -1405,3 +1405,4 @@ body.arcade-open { overflow: hidden; }
 .promise-card.done { border-color: var(--good); }
 .leader-panel summary { cursor: pointer; }
 .chip.danger { color: var(--bad); border-color: var(--bad); }
+.lang-pick { display: flex; align-items: center; gap: 8px; margin: 6px 0 10px; }

@@ -13,6 +13,9 @@ import * as C from './crew.js';
 import * as B from './boss.js';
 import { monsterSvg } from './monsters.js';
 import { playWhack, playBreath, WHACK_SECONDS } from './arcade.js';
+import { startI18n, setLang, lang, LANGS } from './i18n.js';
+
+startI18n(); // 영어를 골랐으면 화면 글자를 영어로 바꿔줌
 
 const root = document.getElementById('app');
 let view = 'today';
@@ -752,11 +755,11 @@ function statsView(s, kind) {
   const a = aggregate(s, range.keys);
   const maxArea = Math.max(1, ...a.areas.map((x) => x.minutes));
   const typeTotal = a.types.focus.minutes + a.types.routine.minutes + a.types.rest.minutes;
-  const unit = { day: '일', week: '주', month: '달' }[kind];
+  const unit = { day: '오늘', week: '이번 주', month: '이번 달' }[kind];
 
   const nav = `<div class="period-nav">
     <button class="btn ghost" data-act="log-nav" data-d="-1" aria-label="이전">◀</button>
-    <div><b>${range.label}</b>${ui.logOffset === 0 ? `<small class="tag">이번 ${unit}</small>` : ''}</div>
+    <div><b>${range.label}</b>${ui.logOffset === 0 ? `<small class="tag">${unit}</small>` : ''}</div>
     <button class="btn ghost" data-act="log-nav" data-d="1" ${ui.logOffset >= 0 ? 'disabled' : ''} aria-label="다음">▶</button>
   </div>`;
 
@@ -1307,6 +1310,7 @@ function settings(s) {
   return `
   <section class="panel">
     <h2>⚙️ 설정</h2>
+    <div class="lang-pick"><span>🌐 언어</span>${Object.entries(LANGS).map(([id, name]) => `<button class="chip ${id === lang ? 'on' : ''}" data-act="set-lang" data-id="${id}" data-notr>${name}</button>`).join('')}</div>
     <form data-form="settings">
       <label class="field">이름 <input name="name" maxlength="12" value="${esc(s.player.name)}" /></label>
       <div class="field">성별 <small class="muted">(바꾸면 기본 헤어 3가지가 바뀌어요)</small></div>
@@ -2012,6 +2016,9 @@ document.addEventListener('click', (e) => {
     case 'promise-undo':
       if (!confirm('아침 약속 완료를 취소할까요? 받은 경험치·골드가 회수돼요.')) return;
       store.update((st) => G.undoPromise(st, key));
+      break;
+    case 'set-lang':
+      if (id !== lang) setLang(id);
       break;
     case 'review-month': {
       const cur = ui.reviewMonth || todayKey().slice(0, 7);
