@@ -258,6 +258,9 @@ p {
 .panel.wake {
   --ink: #2a1e2e;
   --muted: #6f5a3a;
+  --bg: #fffaf0; /* 어두운 모드에서도 밝은 카드라 입력칸도 밝게 */
+  --panel: #fffaf0;
+  color-scheme: light;
   background: #fff1c9;
   color: #2a1e2e;
 }
@@ -267,6 +270,9 @@ p {
 .warn-banner {
   --ink: #2a1e2e;
   --muted: #5a4a3a;
+  --bg: #fffaf0; /* 어두운 모드에서도 밝은 카드라 입력칸도 밝게 */
+  --panel: #fffaf0;
+  color-scheme: light;
   background: #ffd9a8;
   color: #2a1e2e;
   margin: 12px 16px 0;
