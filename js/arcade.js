@@ -18,6 +18,50 @@ function closeOverlay(el) {
 // ---------- 👾 몬스터 두더지잡기 ----------
 
 export const WHACK_SECONDS = 30;
+
+// 때리는 소리 (소리 파일 없이 그 자리에서 만들어 냄)
+let audio = null;
+
+// 아이폰은 버튼을 누른 순간에만 소리를 켤 수 있어서, 시작 버튼을 누를 때 부름
+function wakeAudio() {
+  try {
+    audio ||= new (window.AudioContext || window.webkitAudioContext)();
+    if (audio.state !== 'running') audio.resume().catch(() => {});
+  } catch {
+    audio = null; // 소리를 못 내는 브라우저면 조용히 진행
+  }
+}
+
+// from → to 높이로 미끄러지며 사라지는 짧은 음
+function tone(type, from, to, at, len, vol) {
+  const t = audio.currentTime + at;
+  const o = audio.createOscillator();
+  const g = audio.createGain();
+  o.type = type;
+  o.frequency.setValueAtTime(from, t);
+  o.frequency.exponentialRampToValueAtTime(to, t + len);
+  g.gain.setValueAtTime(vol, t);
+  g.gain.exponentialRampToValueAtTime(0.001, t + len);
+  o.connect(g).connect(audio.destination);
+  o.start(t);
+  o.stop(t + len);
+}
+
+export function hitSound(kind) {
+  wakeAudio();
+  if (!audio) return;
+  if (kind === 'bad') {
+    // 삐빅, 땡! (낮게 떨어지는 소리)
+    tone('sawtooth', 220, 150, 0, 0.14, 0.28);
+    tone('sawtooth', 150, 75, 0.15, 0.3, 0.32);
+    return;
+  }
+  // 퍽! 하고 뿅
+  tone('sine', 260, 60, 0, 0.1, 0.5);
+  tone('square', 520, 880, 0.02, 0.09, 0.12);
+  // 황금 드래곤은 띠로링까지
+  if (kind === 'gold') [988, 1319, 1760].forEach((f, i) => tone('square', f, f, 0.1 + i * 0.07, 0.14, 0.08));
+}
 const GOOD = ['slime', 'owl', 'ghost', 'orc', 'golem', 'imp'];
 
 // 점수 → 보상
@@ -29,6 +73,7 @@ export function whackReward(score, best) {
 }
 
 export function playWhack({ best = 0, onEnd }) {
+  wakeAudio();
   const el = overlay('whack');
   el.innerHTML = `<div class="arcade-box">
     <div class="arcade-top"><span>⏱️ <b class="w-time">${WHACK_SECONDS}</b>초</span><span>점수 <b class="w-score">0</b></span><span class="muted">최고 ${best}</span></div>
@@ -82,6 +127,7 @@ export function playWhack({ best = 0, onEnd }) {
       e.preventDefault();
       const kind = h.dataset.kind;
       if (!running || !kind) return;
+      hitSound(kind);
       score = Math.max(0, score + (kind === 'gold' ? 3 : kind === 'bad' ? -2 : 1));
       $score.textContent = score;
       hide(h);
