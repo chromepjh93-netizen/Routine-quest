@@ -2,6 +2,7 @@
 // 앱 화면(#app)이 다시 그려져도 게임이 끊기지 않도록 body에 따로 띄움
 
 import { monsterSvg } from './monsters.js';
+import { lang } from './i18n.js';
 
 function overlay(cls) {
   const el = document.createElement('div');
@@ -45,6 +46,26 @@ function tone(type, from, to, at, len, vol) {
   o.connect(g).connect(audio.destination);
   o.start(t);
   o.stop(t + len);
+}
+
+// 3, 2, 1, 시작! 을 폰에 있는 목소리로 읽어 줌. 목소리가 없는 브라우저에서도 들리게 "삐" 소리를 같이 냄
+const COUNT_WORDS = { ko: ['시작!', '일', '이', '삼'], en: ['Go!', 'One', 'Two', 'Three'] };
+function countSound(n) {
+  wakeAudio();
+  if (audio) {
+    const f = n ? 660 : 1320;
+    tone('square', f, f, 0, n ? 0.1 : 0.25, 0.05);
+  }
+  try {
+    const u = new SpeechSynthesisUtterance(COUNT_WORDS[lang][n]);
+    u.lang = lang === 'en' ? 'en-US' : 'ko-KR';
+    u.rate = 1.2;
+    u.pitch = 1.3;
+    if (speechSynthesis.speaking || speechSynthesis.pending) speechSynthesis.cancel(); // 앞 숫자가 밀리면 건너뛰고 지금 숫자를 읽음
+    speechSynthesis.speak(u);
+  } catch {
+    /* 목소리 없음: 삐 소리만 */
+  }
 }
 
 export function hitSound(kind) {
@@ -142,8 +163,11 @@ export function playWhack({ best = 0, onEnd }) {
   const count = el.querySelector('.big-count');
   let c = 3;
   const tick = () => {
+    countSound(c);
     if (c === 0) {
-      ready.remove();
+      count.textContent = '시작!';
+      ready.classList.add('go'); // 글자만 잠깐 보이고 바로 때릴 수 있음
+      later(() => ready.remove(), 600);
       running = true;
       t0 = Date.now();
       spawn();
@@ -159,7 +183,7 @@ export function playWhack({ best = 0, onEnd }) {
     }
     count.textContent = c;
     c -= 1;
-    later(tick, 700);
+    later(tick, 900);
   };
   tick();
 
@@ -200,7 +224,64 @@ export function breathReward(sync) {
   return 0;
 }
 
+// 숨소리: 들이쉴 때 커지는 바람 소리, 참을 때 잔잔한 울림, 내쉴 때 작아지는 파도 소리
+// 화면을 안 봐도 따라 할 수 있게 단계가 바뀔 때마다 종소리가 남. 돌려주는 함수를 부르면 소리가 멈춤
+let noise = null;
+export function breathSound(phase) {
+  if (!audio) return () => {};
+  const t = audio.currentTime;
+  const end = t + phase.sec;
+  const out = audio.createGain();
+  out.connect(audio.destination);
+  const nodes = [];
+  const soft = (freq, vol, len, keep = false) => {
+    const o = audio.createOscillator();
+    const g = audio.createGain();
+    o.frequency.value = freq;
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.linearRampToValueAtTime(vol, t + 0.05);
+    if (keep) g.gain.setValueAtTime(vol, t + len - 0.6); // 끝까지 잔잔하게 이어짐
+    g.gain.exponentialRampToValueAtTime(0.0001, t + len);
+    o.connect(g).connect(out);
+    o.start(t);
+    o.stop(t + len);
+    nodes.push(o);
+  };
+  soft({ 들이쉬기: 523, 참기: 659, 내쉬기: 392 }[phase.name], 0.25, 1.6);
+  if (phase.name === '참기') {
+    soft(330, 0.1, phase.sec, true);
+    soft(494, 0.07, phase.sec, true);
+  } else {
+    if (!noise) {
+      noise = audio.createBuffer(1, audio.sampleRate * 2, audio.sampleRate);
+      const d = noise.getChannelData(0);
+      for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
+    }
+    const inhale = phase.name === '들이쉬기';
+    const src = audio.createBufferSource();
+    src.buffer = noise;
+    src.loop = true;
+    const f = audio.createBiquadFilter();
+    f.type = 'lowpass';
+    f.frequency.setValueAtTime(inhale ? 350 : 1300, t);
+    f.frequency.exponentialRampToValueAtTime(inhale ? 1300 : 300, end);
+    const g = audio.createGain();
+    g.gain.setValueAtTime(0, t);
+    g.gain.linearRampToValueAtTime(0.6, inhale ? end - 0.3 : t + 0.5);
+    g.gain.linearRampToValueAtTime(0, end);
+    src.connect(f).connect(g).connect(out);
+    src.start(t);
+    src.stop(end);
+    nodes.push(src);
+  }
+  return () => {
+    out.gain.setTargetAtTime(0, audio.currentTime, 0.05); // 뚝 끊기지 않게
+    nodes.forEach((n) => n.stop(audio.currentTime + 0.3));
+  };
+}
+
 export function playBreath({ onEnd }) {
+  wakeAudio();
   const el = overlay('breath');
   el.innerHTML = `<div class="arcade-box">
     <div class="arcade-top"><span>🫧 호흡 <b class="b-round">1</b>/${BREATH_ROUNDS}</span><span>박자 맞춤 <b class="b-sync">-</b></span><button class="chip" data-quit>그만</button></div>
@@ -221,12 +302,15 @@ export function playBreath({ onEnd }) {
   let good = 0;
   let total = 0;
   let raf = 0;
+  let soundOf = null; // 지금 소리를 내고 있는 단계
+  let hush = () => {};
   const cycle = BREATH.reduce((a, p) => a + p.sec, 0);
 
   const down = (e) => {
     e.preventDefault();
     pressing = true;
     stage.classList.add('pressing');
+    wakeAudio();
     if (!started) {
       started = performance.now();
       raf = requestAnimationFrame(loop);
@@ -254,6 +338,11 @@ export function playBreath({ onEnd }) {
       }
       pt -= p.sec;
     }
+    if (phase !== soundOf) {
+      soundOf = phase;
+      hush();
+      hush = breathSound(phase);
+    }
     // 공 크기: 들이쉬면 커지고, 참으면 그대로, 내쉬면 작아짐
     const scale = phase.name === '들이쉬기' ? 0.45 + 0.55 * (pt / phase.sec) : phase.name === '참기' ? 1 : 1 - 0.55 * (pt / phase.sec);
     ball.style.transform = `scale(${scale.toFixed(3)})`;
@@ -272,6 +361,7 @@ export function playBreath({ onEnd }) {
 
   function finish() {
     cancelAnimationFrame(raf);
+    hush();
     const sync = total ? good / total : 0;
     const fat = breathReward(sync);
     el.querySelector('.arcade-box').insertAdjacentHTML(
@@ -291,6 +381,7 @@ export function playBreath({ onEnd }) {
 
   el.querySelector('[data-quit]').addEventListener('click', () => {
     cancelAnimationFrame(raf);
+    hush();
     closeOverlay(el);
     onEnd?.(null, 0);
   });
